@@ -20,7 +20,7 @@ import { verseCertificate } from '../lib/certificate.js';
 import { shuffleSpread, todayISO } from '../lib/util.js';
 import { statsPanel, hardCardsPanel } from './stats.js';
 
-const VERSIONS = { 개역개정: 'verse_krv', NIV: 'verse_niv' };
+const VERSIONS = { 개역한글: 'verse_krv', WEB: 'verse_niv' };
 const BOTH = '둘 다';
 const MAX_HINT = 4;
 const OPTS_KEY = 'verseOpts';
@@ -118,8 +118,8 @@ function reset() {
     error: '',
     decks: [],
     deckId: '',
-    version: '개역개정',
-    readVersion: '개역개정',
+    version: '개역한글',
+    readVersion: '개역한글',
     readSearch: '',
     focusOnly: false,
     totals: {},
@@ -551,7 +551,7 @@ function renderSetup() {
 function readingTexts(row) {
   const krv = (row.verse_krv || '').trim();
   const niv = (row.verse_niv || '').trim();
-  if (state.readVersion === 'NIV') return niv ? [niv] : [krv];
+  if (state.readVersion === 'WEB') return niv ? [niv] : [krv];
   if (state.readVersion === BOTH) return [krv, niv].filter(Boolean);
   return krv ? [krv] : [niv];
 }
@@ -610,7 +610,7 @@ function renderRead() {
         <div class="field">
           <span class="label">표시할 성경 버전</span>
           <div class="chips">
-            ${['개역개정', 'NIV', BOTH].map((v) => raw(
+            ${['개역한글', 'WEB', BOTH].map((v) => raw(
               `<button class="chip" data-act="read-version" data-value="${esc(v)}"
                 aria-pressed="${v === state.readVersion}">${esc(v)}</button>`,
             ))}
@@ -1189,7 +1189,7 @@ export default {
       case 'read-speak': {
         const row = state.rows[Number(el.dataset.index)];
         if (!row) return;
-        const useNiv = state.readVersion === 'NIV' && row.verse_niv;
+        const useNiv = state.readVersion === 'WEB' && row.verse_niv;
         audio.speak(useNiv ? row.verse_niv : row.verse_krv, useNiv ? 'en-US' : 'ko-KR');
         return;
       }
@@ -1204,7 +1204,7 @@ export default {
           state.testMode = mode;
         }
         // 둘 다 is a reading-only option; memorize the Korean text then.
-        state.version = state.readVersion === 'NIV' ? 'NIV' : '개역개정';
+        state.version = state.readVersion === 'WEB' ? 'WEB' : '개역한글';
         state.verseCol = VERSIONS[state.version];
         startSession({ startIndex: Number(el.dataset.index) });
         break;
@@ -1283,7 +1283,7 @@ export default {
         break;
 
       case 'speak':
-        if (card) audio.speak(card.text, state.version === '개역개정' ? 'ko-KR' : 'en-US');
+        if (card) audio.speak(card.text, state.version === '개역한글' ? 'ko-KR' : 'en-US');
         return;
 
       case 'stop-speak':

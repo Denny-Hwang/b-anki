@@ -500,8 +500,8 @@ def _render_score_block(result: dict, verse_text: str) -> None:
 
 
 def _render_tts_for(verse_text: str) -> None:
-    version = _ss("verse_loaded_version", "개역개정")
-    lang = "ko-KR" if version == "개역개정" else "en-US"
+    version = _ss("verse_loaded_version", "개역한글")
+    lang = "ko-KR" if version == "개역한글" else "en-US"
     audio.speak_verse(verse_text, lang=lang)
 
 

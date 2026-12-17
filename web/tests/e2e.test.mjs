@@ -204,17 +204,17 @@ async function run() {
   await click(page, '👀 구절 확인');
   ok('다시 보여진다', (await bodyText(page)).includes('가리기'));
 
-  // ---------- theme 1: the NIV column ----------
-  console.log('\n테마 1 · NIV');
+  // ---------- theme 1: the English (WEB) column ----------
+  console.log('\n테마 1 · WEB');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-version');
-  await page.selectOption('#verse-version', 'NIV');
+  await page.selectOption('#verse-version', 'WEB');
   await page.waitForTimeout(120);
   await click(page, '시작하기');
   await page.waitForTimeout(200);
   const niv = await page.locator('.verse').innerText();
-  ok('NIV를 고르면 영문 구절이 나온다', /^[\sA-Za-z0-9,.'"“”‘’;:!?()\-—–]+$/.test(niv), niv.slice(0, 80));
+  ok('WEB을 고르면 영문 구절이 나온다', /^[\sA-Za-z0-9,.'"“”‘’;:!?()\-—–]+$/.test(niv), niv.slice(0, 80));
 
   // ---------- theme 2: click mode ----------
   console.log('\n테마 2 · 클릭 배열');
