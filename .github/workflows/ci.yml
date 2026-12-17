@@ -50,7 +50,9 @@ jobs:
 
   e2e:
     name: Browser smoke test
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest now resolves to 26.04, where Playwright 1.56.1
+    # cannot install Chromium ("does not support chromium on ubuntu26.04-x64").
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
