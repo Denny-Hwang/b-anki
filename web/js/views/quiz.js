@@ -11,6 +11,7 @@ import * as grading from '../lib/grading.js';
 import * as quiz from '../lib/quiz.js';
 import * as audio from '../lib/audio.js';
 import * as datasets from '../lib/datasets.js';
+import * as decks from '../lib/decks.js';
 import { quizCertificate } from '../lib/certificate.js';
 import { makeRng, todayISO } from '../lib/util.js';
 import { statsPanel } from './stats.js';
@@ -20,6 +21,13 @@ const CHOICE = '객관식';
 const SHORT = '주관식';
 
 const MARKERS = '①②③④⑤';
+
+// Values are the qa card type's modes in banki/decks.py; a deck may list fewer.
+const MODE_OPTIONS = [
+  { value: FLASHCARD, label: '📖 플래시카드', desc: '답을 가리고 스스로 평가합니다' },
+  { value: CHOICE, label: '🔤 객관식', desc: '4개 보기 중에서 고릅니다' },
+  { value: SHORT, label: '✍️ 주관식', desc: '답을 직접 입력해 채점받습니다' },
+];
 
 const VERDICTS = {
   correct: ['✅ 정답', 'correct'],
@@ -34,8 +42,8 @@ function reset() {
     stage: 'setup',
     loading: true,
     error: '',
-    files: [],
-    file: '',
+    decks: [],
+    deckId: '',
     bank: [],
     categories: [],
     picked: [],
@@ -63,9 +71,21 @@ function reset() {
   });
 }
 
-function loadBank(file) {
+function currentDeck() {
+  return decks.getDeck(state.deckId);
+}
+
+/** Pick a deck: keep the mode only if the deck offers it, then load its questions. */
+function selectDeck(deckId) {
+  state.deckId = deckId;
+  state.mode = decks.fitMode(currentDeck(), state.mode);
+  loadBank(currentDeck());
+}
+
+function loadBank(deck) {
   state.loading = true;
-  datasets.loadQuiz(file)
+  state.error = '';
+  datasets.loadDeck(deck)
     .then((questions) => {
       state.bank = questions;
       state.categories = quiz.categories(questions);
@@ -110,7 +130,7 @@ function startRound({ startId = null } = {}) {
     if (state.mode === CHOICE) pool = pool.filter((q) => quiz.hasChoiceForm(q, state.bank));
 
     if (state.useSrs && state.userName) {
-      const saved = storage.loadCardStates(state.userName, state.file, pool.map((q) => q.id));
+      const saved = storage.loadCardStates(state.userName, state.deckId, pool.map((q) => q.id));
       const byIndex = {};
       pool.forEach((q, i) => { byIndex[i] = saved[q.id] || srs.newCardState(); });
       pool = srs.sortForSession(byIndex, pool.map((_, i) => i)).map((i) => pool[i]);
@@ -134,7 +154,7 @@ function startRound({ startId = null } = {}) {
 
   if (state.userName) {
     storage.getOrCreateUser(state.userName);
-    state.sessionId = storage.startSession(state.userName, state.file, `헌법문제-${state.mode}`);
+    state.sessionId = storage.startSession(state.userName, state.deckId, `헌법문제-${state.mode}`);
   } else {
     state.sessionId = null;
   }
@@ -158,11 +178,11 @@ function advance(question, { verdict, score, rating, record = true, logSrs = tru
       category: question.category,
     };
     if (state.userName && logSrs) {
-      const previous = storage.getCardState(state.userName, state.file, question.id)
+      const previous = storage.getCardState(state.userName, state.deckId, question.id)
         || srs.newCardState();
-      storage.saveCardState(state.userName, state.file, question.id,
+      storage.saveCardState(state.userName, state.deckId, question.id,
         srs.review(previous, rating, todayISO()));
-      storage.logReview(state.userName, state.file, question.id, rating, score);
+      storage.logReview(state.userName, state.deckId, question.id, rating, score);
     }
   }
   state.index++;
@@ -203,7 +223,7 @@ function renderSetup() {
   });
   const available = countAvailable();
   const due = state.userName && storage.hasUser(state.userName)
-    ? storage.getDueCount(state.userName, state.file, todayISO())
+    ? storage.getDueCount(state.userName, state.deckId, todayISO())
     : 0;
 
   return html`
@@ -213,12 +233,12 @@ function renderSetup() {
     }))}
 
     <div class="stack">
-      ${state.files.length > 1 ? raw(html`
+      ${state.decks.length > 1 ? raw(html`
         <div class="card field">
           <label class="label" for="quiz-file">문제집</label>
           <select class="select" id="quiz-file" data-change="file">
-            ${state.files.map((f) => raw(
-              `<option value="${esc(f)}"${f === state.file ? ' selected' : ''}>${esc(datasets.prettyName(f))}</option>`,
+            ${state.decks.map((d) => raw(
+              `<option value="${esc(d.id)}"${d.id === state.deckId ? ' selected' : ''}>${esc(d.title)}</option>`,
             ))}
           </select>
         </div>
@@ -237,11 +257,8 @@ function renderSetup() {
 
       <div class="stack-sm stack">
         <span class="section-label">학습 방식</span>
-        ${raw(segmented('mode', [
-          { value: FLASHCARD, label: '📖 플래시카드', desc: '답을 가리고 스스로 평가합니다' },
-          { value: CHOICE, label: '🔤 객관식', desc: '4개 보기 중에서 고릅니다' },
-          { value: SHORT, label: '✍️ 주관식', desc: '답을 직접 입력해 채점받습니다' },
-        ], state.mode))}
+        ${raw(segmented('mode', MODE_OPTIONS
+          .filter((m) => decks.allowsMode(currentDeck(), m.value)), state.mode))}
       </div>
 
       <div class="card stack">
@@ -309,12 +326,9 @@ function readItem(question, index) {
       ${accept}
       ${explanation}
       <div class="readitem__acts">
+        ${MODE_OPTIONS.filter((m) => decks.allowsMode(currentDeck(), m.value)).map((m) => `
         <button class="btn btn--sm" data-act="read-jump" data-id="${esc(question.id)}"
-          data-mode="${esc(FLASHCARD)}">📖 플래시카드</button>
-        <button class="btn btn--sm" data-act="read-jump" data-id="${esc(question.id)}"
-          data-mode="${esc(CHOICE)}">🔤 객관식</button>
-        <button class="btn btn--sm" data-act="read-jump" data-id="${esc(question.id)}"
-          data-mode="${esc(SHORT)}">✍️ 주관식</button>
+          data-mode="${esc(m.value)}">${esc(m.label)}</button>`).join('')}
       </div>
     </article>
   `;
@@ -535,7 +549,7 @@ function renderResult() {
     <div class="stack">
       ${raw(quizCertificate({
         name: state.userName,
-        setLabel: datasets.prettyName(state.file),
+        setLabel: decks.deckTitle(state.deckId),
         mode: state.mode,
         summary,
         elapsedSeconds: (Date.now() - state.startedAt) / 1000,
@@ -582,19 +596,19 @@ function renderResult() {
 export default {
   name: 'quiz',
 
-  enter() {
+  enter(params = {}) {
     reset();
-    datasets.loadManifest()
-      .then((manifest) => {
-        state.files = manifest.quiz || [];
-        state.file = state.files[0] || '';
-        if (!state.file) {
+    decks.loadDecks()
+      .then(() => {
+        state.decks = decks.decksOfType('qa');
+        const deck = decks.pickDeck('qa', params.deck);
+        if (!deck) {
           state.loading = false;
-          state.error = '문제집 CSV를 찾지 못했습니다.';
+          state.error = '문제집 덱을 찾지 못했습니다.';
           router.rerender();
           return;
         }
-        loadBank(state.file);
+        selectDeck(deck.id);
       })
       .catch((err) => {
         state.loading = false;
@@ -624,8 +638,7 @@ export default {
 
   onChange(action, el) {
     if (action === 'file') {
-      state.file = el.value;
-      loadBank(state.file);
+      selectDeck(el.value);
       return;
     }
     if (action === 'name') {

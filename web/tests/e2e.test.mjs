@@ -80,7 +80,13 @@ async function skew(page, ms) {
   await page.evaluate((v) => { window.__skew += v; }, ms);
 }
 
-/** Open the verse setup screen as a named learner on one of the shipped sets. */
+/** Deck ids (data/*.deck.json) of the shipped CSVs the tests pick by file. */
+const DECK_ID = {
+  'sample_verses.csv': 'sample-verses',
+  'kpccw 2026 성경암송.csv': 'kpccw-2026-verses',
+};
+
+/** Open the verse setup screen as a named learner on one of the shipped decks. */
 async function openVerseSetup(page, name, file) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
@@ -88,7 +94,7 @@ async function openVerseSetup(page, name, file) {
   await page.fill('#verse-name', name);
   await page.locator('#verse-name').blur();
   await page.waitForTimeout(120);
-  if (file) await page.selectOption('#verse-file', file);
+  if (file) await page.selectOption('#verse-file', DECK_ID[file] || file);
 }
 
 // A nested html`` template interpolated without raw() gets escaped and renders
@@ -128,6 +134,7 @@ async function run() {
   const home = await bodyText(page);
   ok('세 테마가 모두 보인다',
     home.includes('성경구절 암기') && home.includes('단어순서') && home.includes('PCUSA'));
+  ok('덱이 여럿인 테마는 덱 수를 알려 준다', home.includes('덱 3개'), home.slice(0, 400));
   await assertNoLeakedMarkup(page, '홈');
   await shot(page, '01-home');
 
@@ -152,9 +159,10 @@ async function run() {
 
   // answer with the real verse text, read straight out of the CSV
   const verse = await page.evaluate(async () => {
-    const res = await fetch('./data/manifest.json');
-    const manifest = await res.json();
-    const csv = await (await fetch(`./data/${encodeURIComponent(manifest.verse[0])}`)).text();
+    const res = await fetch('./data/decks.json');
+    const registry = await res.json();
+    const first = registry.decks.find((d) => d.type === 'verse').files[0];
+    const csv = await (await fetch(`./data/${encodeURIComponent(first)}`)).text();
     const mod = await import('./js/lib/csv.js');
     const rows = mod.parseCsv(csv);
     const location = document.querySelector('.location').textContent.replace('📍', '').trim();
@@ -304,7 +312,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   await click(page, '시작하기');
   await page.waitForSelector('#verse-input');
@@ -470,7 +478,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   ok('가리기 설정이 다음에도 남아 있다',
     (await page.locator('.chip[aria-pressed="true"]', { hasText: '앞부분만' }).count()) === 1
@@ -523,7 +531,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   await click(page, '군데군데 가리기');
   await click(page, '50%');
@@ -727,7 +735,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '시작하기');
   await page.waitForTimeout(200);
@@ -760,7 +768,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '전체 구절 읽어보기');
   await page.waitForSelector('.readitem');
@@ -791,7 +799,7 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
   await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', 'sample_verses.csv');
+  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '전체 구절 읽어보기');
   await page.waitForSelector('.readitem');
@@ -913,7 +921,9 @@ async function run() {
   ok('오늘 외운 구절은 뒤로 미루고 새 구절부터 고른다',
     newFirst.join() === countLocations.slice(3, 8).join(), newFirst.join(', '));
 
-  // two cards from the end of the file become due, as if reviewed long ago
+  // two cards from the end of the file become due, as if reviewed long ago —
+  // saved under the old file-name key, the way a browser from before decks
+  // has them. Reopening the page moves them to the deck id.
   await page.evaluate(({ name, file, locations }) => {
     const key = `banki.v1.user.${name}`;
     const record = JSON.parse(localStorage.getItem(key));
@@ -928,6 +938,13 @@ async function run() {
   await openCountSetup();
   ok('복습할 카드 수는 그대로 알려 준다',
     (await bodyText(page)).includes('오늘 복습할 카드 2개'));
+  const movedKeys = await page.evaluate(({ name, file }) => {
+    const record = JSON.parse(localStorage.getItem(`banki.v1.user.${name}`));
+    const keys = Object.keys(record.cards);
+    return { old: keys.filter((k) => k.startsWith(`${file} `)).length, total: keys.length };
+  }, { name: countLearner, file: countFile });
+  ok('옛 파일 이름으로 저장된 진도가 덱 id로 옮겨진다', movedKeys.old === 0 && movedKeys.total > 0,
+    JSON.stringify(movedKeys));
   await click(page, '테스트 · 암송');
   await click(page, '시작하기');
   await page.waitForSelector('.location');
@@ -963,7 +980,7 @@ async function run() {
   const biggest = await countValue();
   const smallFile = 'sample_verses.csv';
   const smallTotal = (await csvLocations(page, smallFile)).length;
-  await page.selectOption('#verse-file', smallFile);
+  await page.selectOption('#verse-file', DECK_ID[smallFile]);
   await page.waitForFunction(
     (n) => document.querySelector('#count-desc')?.textContent.includes(`전체 ${n}구절`), smallTotal);
   const smallShows = Number(biggest) >= smallTotal ? '전체' : biggest;

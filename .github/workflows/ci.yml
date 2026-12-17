@@ -45,6 +45,9 @@ jobs:
       - name: Compare the JavaScript ports against the fixtures
         run: node web/tests/logic.test.mjs
 
+      - name: Deck registry and progress migration
+        run: node web/tests/decks.test.mjs
+
   e2e:
     name: Browser smoke test
     runs-on: ubuntu-latest

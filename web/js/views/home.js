@@ -1,36 +1,27 @@
-// Home: theme picker, personal stats lookup, and backup import/export.
+// Home: card-type picker (from the deck registry), personal stats lookup, and
+// backup import/export.
 
 import { html, raw, esc, appbar, toast, readInput } from '../ui.js';
 import * as router from '../router.js';
 import * as storage from '../lib/storage.js';
+import * as decks from '../lib/decks.js';
 import { statsPanel } from './stats.js';
 
-const THEMES = [
-  {
-    route: 'verse',
-    icon: '📜',
-    eyebrow: '테마 1',
-    title: '성경구절 암기',
-    desc: '구절을 읽어보고, 보고 가리고 다시 떠올리는 플래시카드',
-    tags: '전체 읽기 · 간격 반복 · 받아쓰기 채점',
-  },
-  {
-    route: 'ordering',
-    icon: '🔢',
-    eyebrow: '테마 2',
-    title: '단어순서 외우기',
-    desc: '성경 66권의 순서를 맞추는 게임',
-    tags: '전체 읽기 · 구약 39권 · 신약 27권',
-  },
-  {
-    route: 'quiz',
-    icon: '⚖️',
-    eyebrow: '테마 3',
-    title: 'PCUSA 헌법·규례',
-    desc: '미국장로교 헌법·규례서 학습문제',
-    tags: '전체 읽기 · 플래시카드 · 객관식 · 주관식',
-  },
-];
+/**
+ * One home card per card type that has decks, from the registry's card type
+ * table (banki/decks.py). A new deck of an existing type shows up here and in
+ * that type's deck picker without any change to this file.
+ */
+function themes() {
+  return decks.activeCardTypes().map((type) => {
+    const count = decks.decksOfType(type.name).length;
+    return {
+      route: type.view,
+      ...type.home,
+      tags: count > 1 ? `${type.home.tags} · 덱 ${count}개` : type.home.tags,
+    };
+  });
+}
 
 const state = {
   statsName: '',
@@ -72,7 +63,9 @@ export default {
         </div>
 
         <div class="themes">
-          ${THEMES.map((t) => raw(themeCard(t)))}
+          ${themes().length
+            ? themes().map((t) => raw(themeCard(t)))
+            : raw('<div class="empty">학습할 덱을 불러오지 못했습니다. 새로고침해 보세요.</div>')}
         </div>
 
         <details class="accordion" ${state.statsOpen ? raw('open') : ''}>

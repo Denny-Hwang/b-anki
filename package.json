@@ -7,7 +7,7 @@
     "build": "python3 scripts/build_site.py",
     "serve": "python3 scripts/build_site.py && python3 -m http.server -d _site 8123",
     "test": "npm run test:logic && npm run test:e2e",
-    "test:logic": "python3 scripts/gen_fixtures.py && node web/tests/logic.test.mjs",
+    "test:logic": "python3 scripts/gen_fixtures.py && node web/tests/logic.test.mjs && node web/tests/decks.test.mjs",
     "test:e2e": "node web/tests/e2e.test.mjs"
   },
   "devDependencies": {

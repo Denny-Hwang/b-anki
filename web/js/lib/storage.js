@@ -119,32 +119,115 @@ export function deleteUser(rawName) {
 // ---------- card review state ----------
 
 /**
- * Card states are keyed by set + card. The separator is a space because both
- * halves already come from a filename and a verse location or question id,
- * neither of which the app generates.
+ * Card states are keyed by deck + card: `${deckId} ${cardId}`. Deck ids never
+ * contain whitespace (banki/decks.py enforces it), so the first space always
+ * ends the deck id; card ids are verse locations or question ids.
+ *
+ * Before decks existed the first half was the CSV file name, which can contain
+ * spaces ("kpccw 2026 성경암송.csv"). setDeckAliases() moves those keys over.
  */
-function cardKey(setName, location) {
-  return `${setName} ${location}`;
+function cardKey(deckId, cardId) {
+  return `${deckId} ${cardId}`;
 }
 
-export function getCardState(name, setName, location) {
-  return readUser(normalizeName(name)).cards[cardKey(setName, location)] || null;
+// ---------- migration from file-name keys to deck ids ----------
+
+/** Old set name (a CSV file name) → deck id. Set from the deck registry. */
+let deckAliases = {};
+
+/**
+ * Which of two saved states for one card to keep when both an old and a new
+ * key exist (a pre-deck backup imported after the move): the one reviewed
+ * last, and on a tie the one with more repetitions.
+ */
+function newerState(a, b) {
+  const la = a.last_reviewed || '';
+  const lb = b.last_reviewed || '';
+  if (la !== lb) return la > lb ? a : b;
+  return (b.repetitions || 0) > (a.repetitions || 0) ? b : a;
 }
 
-export function loadCardStates(name, setName, locations) {
+/** Deck id for a set name, or the name itself when it is not an alias. */
+function resolveSet(setName, aliases) {
+  return Object.prototype.hasOwnProperty.call(aliases, setName) ? aliases[setName] : setName;
+}
+
+/**
+ * Rewrite one learner record from old set names to deck ids. Pure: returns a
+ * new record and whether anything changed. Safe to run any number of times —
+ * keys already under a deck id are left alone.
+ */
+export function migrateRecord(record, aliases) {
+  const names = Object.keys(aliases || {});
+  if (!names.length) return { record, changed: false };
+  // Longest alias first, so "a b.csv" is not mistaken for "a" + " b.csv …".
+  names.sort((x, y) => y.length - x.length);
+
+  let changed = false;
+  const cards = {};
+  Object.entries(record.cards || {}).forEach(([key, state]) => {
+    const alias = names.find((n) => key.startsWith(`${n} `));
+    let target = key;
+    if (alias) {
+      target = cardKey(aliases[alias], key.slice(alias.length + 1));
+      changed = true;
+    }
+    cards[target] = cards[target] ? newerState(cards[target], state) : state;
+  });
+
+  const log = (record.log || []).map((entry) => {
+    const deck = resolveSet(entry.set_name, aliases);
+    if (deck === entry.set_name) return entry;
+    changed = true;
+    return { ...entry, set_name: deck };
+  });
+
+  const sessions = (record.sessions || []).map((session) => {
+    const deck = resolveSet(session.set_name, aliases);
+    if (deck === session.set_name) return session;
+    changed = true;
+    return { ...session, set_name: deck };
+  });
+
+  return { record: { ...record, cards, log, sessions }, changed };
+}
+
+/**
+ * Register the deck registry's aliases and move every saved learner's
+ * progress from old file-name keys to deck ids. Returns how many learners
+ * changed. Called by decks.loadDecks() before any screen reads progress.
+ */
+export function setDeckAliases(aliases) {
+  deckAliases = { ...(aliases || {}) };
+  let moved = 0;
+  listUsers().forEach((name) => {
+    const { record, changed } = migrateRecord(readUser(name), deckAliases);
+    if (changed) {
+      writeUser(name, record);
+      moved++;
+    }
+  });
+  return moved;
+}
+
+export function getCardState(name, deckId, cardId) {
+  return readUser(normalizeName(name)).cards[cardKey(deckId, cardId)] || null;
+}
+
+export function loadCardStates(name, deckId, cardIds) {
   const record = readUser(normalizeName(name));
   const out = {};
-  locations.forEach((location) => {
-    const state = record.cards[cardKey(setName, location)];
-    if (state) out[location] = state;
+  cardIds.forEach((cardId) => {
+    const state = record.cards[cardKey(deckId, cardId)];
+    if (state) out[cardId] = state;
   });
   return out;
 }
 
-export function saveCardState(name, setName, location, state) {
+export function saveCardState(name, deckId, cardId, state) {
   const user = normalizeName(name);
   const record = readUser(user);
-  record.cards[cardKey(setName, location)] = state;
+  record.cards[cardKey(deckId, cardId)] = state;
   writeUser(user, record);
 }
 
@@ -153,12 +236,14 @@ export function saveCardState(name, setName, location, state) {
  * { mode, seconds, ratio, ok, hints }. It rides along in the log so backups
  * carry it and the learner's usual pace can be worked out later.
  */
-export function logReview(name, setName, location, rating, score, pace = null) {
+export function logReview(name, deckId, cardId, rating, score, pace = null) {
   const user = normalizeName(name);
   const record = readUser(user);
+  // Field names stay as they were so old backups and logs read the same:
+  // set_name now holds the deck id, location the card id.
   record.log.push({
-    set_name: setName,
-    location,
+    set_name: deckId,
+    location: cardId,
     rating,
     score: score ?? null,
     reviewed_at: new Date().toISOString(),
@@ -182,11 +267,11 @@ export function getPaceRatios(name, mode, limit = 30) {
 
 // ---------- sessions ----------
 
-export function startSession(name, setName, mode) {
+export function startSession(name, deckId, mode) {
   const user = normalizeName(name);
   const record = readUser(user);
   record.sessions.push({
-    set_name: setName,
+    set_name: deckId,
     mode,
     started_at: new Date().toISOString(),
     ended_at: null,
@@ -210,9 +295,9 @@ export function endSession(name, sessionId, cardsReviewed, avgScore) {
 
 // ---------- reporting ----------
 
-export function getDueCount(name, setName, today) {
+export function getDueCount(name, deckId, today) {
   const record = readUser(normalizeName(name));
-  const prefix = `${setName} `;
+  const prefix = `${deckId} `;
   return Object.entries(record.cards).filter(
     ([key, state]) => key.startsWith(prefix) && state.due_date && state.due_date <= today,
   ).length;
@@ -273,9 +358,9 @@ export function computeStreak(name, today) {
 }
 
 /** Cards the learner has lapsed on most, hardest first. */
-export function getHardCards(name, setName, limit = 10) {
+export function getHardCards(name, deckId, limit = 10) {
   const record = readUser(normalizeName(name));
-  const prefix = `${setName} `;
+  const prefix = `${deckId} `;
   return Object.entries(record.cards)
     .filter(([key, state]) => key.startsWith(prefix) && state.lapses > 0)
     .map(([key, state]) => ({
@@ -292,7 +377,9 @@ export function getHardCards(name, setName, limit = 10) {
 export function exportAll() {
   return {
     format: 'b-anki-backup',
-    version: 1,
+    // 2: progress keyed by deck id. Version 1 backups (file-name keys) are
+    // still accepted; importAll() moves them to deck ids.
+    version: 2,
     exported_at: new Date().toISOString(),
     prefs: getPrefs(),
     users: listUsers().map((name) => readUser(name)),
@@ -309,12 +396,17 @@ export function importAll(payload) {
     if (!incoming || !incoming.name) return;
     const name = normalizeName(incoming.name);
     const current = readUser(name);
+    const { record: moved } = migrateRecord({
+      cards: incoming.cards || {},
+      log: incoming.log || [],
+      sessions: incoming.sessions || [],
+    }, deckAliases);
     writeUser(name, {
       name,
       created_at: incoming.created_at || current.created_at,
-      cards: { ...current.cards, ...(incoming.cards || {}) },
-      log: [...current.log, ...(incoming.log || [])].slice(-MAX_LOG),
-      sessions: [...current.sessions, ...(incoming.sessions || [])],
+      cards: { ...current.cards, ...moved.cards },
+      log: [...current.log, ...moved.log].slice(-MAX_LOG),
+      sessions: [...current.sessions, ...moved.sessions],
     });
     users.add(name);
   });
