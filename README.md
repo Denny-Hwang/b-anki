@@ -96,11 +96,14 @@ python3 -m http.server -d _site 8123
 pip install -r requirements.txt pytest
 python -m pytest tests/ -v
 
-# 2) 자바스크립트 포팅이 파이썬과 동일한지 (1,450개 검사)
+# 2) 자바스크립트 포팅이 파이썬과 동일한지 (1,818개 검사)
 python3 scripts/gen_fixtures.py
 node web/tests/logic.test.mjs
 
-# 3) 실제 브라우저에서 세 테마 전체 흐름 (93개 검사)
+# 3) 덱 목록 · 옛 진도 옮기기
+node web/tests/decks.test.mjs
+
+# 4) 실제 브라우저에서 세 테마 전체 흐름
 npm install --no-save playwright && npx playwright install chromium
 python3 scripts/build_site.py
 python3 -m http.server -d _site 8123 &
@@ -137,7 +140,8 @@ b-anki/
 │   │   │   ├── quiz.js        # ← banki/quiz.py 포팅
 │   │   │   ├── bible-data.js  # ← banki/bible_data.py 에서 생성
 │   │   │   ├── storage.js     # localStorage 영속화 (SQLite 대체)
-│   │   │   ├── datasets.js    # manifest.json + CSV 로딩
+│   │   │   ├── decks.js       # decks.json 덱 목록 · 카드 유형 · 학습 모드
+│   │   │   ├── datasets.js    # 덱의 CSV 로딩
 │   │   │   ├── audio.js       # TTS · 효과음
 │   │   │   └── certificate.js # 수료증 + PNG 저장
 │   │   └── views/             # home · verse · ordering · quiz · stats
@@ -145,12 +149,13 @@ b-anki/
 │       ├── logic.test.mjs     # 포팅이 파이썬과 일치하는지
 │       └── e2e.test.mjs       # 실제 브라우저 흐름
 ├── app.py, banki/             # 기존 Streamlit 앱 (아래 참고)
+│   ├── decks.py               #   덱 목록과 카드 유형 표 (빌드가 decks.json으로 내보냄)
 │   ├── config.py · grading.py · srs.py · quiz.py · hints.py · bible_data.py
 │   │                          #   ↑ 웹앱이 포팅해 온 기준 구현
 │   └── storage.py · *_mode.py · styles.py …
 │                              #   ↑ Streamlit 전용 UI 계층
 ├── scripts/
-│   ├── build_site.py          # web/ + data/ → _site/ + manifest.json
+│   ├── build_site.py          # web/ + data/ → _site/ + decks.json
 │   ├── gen_fixtures.py        # 파이썬 출력 → tests/fixtures/logic.json
 │   └── gen_bible_data.py      # bible_data.py → bible-data.js
 ├── data/                      # CSV 구절집 · 문제집
@@ -168,13 +173,67 @@ CI에서 두 검사가 모두 돌아갑니다.
 파이썬 `round()`는 은행가 반올림이라 `round(2.5) == 2`인 반면 `Math.round(2.5)`는 3입니다.
 `web/js/lib/util.js`의 `pyRound()`가 이 차이를 맞춥니다.
 
+## 덱 구조 (덱 · 카드 유형 · 학습 모드)
+
+외울 거리는 모두 **덱**입니다. 덱은 카드 묶음이고, 덱마다 **카드 유형**이 하나 있습니다.
+카드 유형이 그 덱의 열, 카드를 구분하는 열(카드 id), 쓸 수 있는 **학습 모드**,
+그리고 그 덱을 여는 화면을 정합니다. 카드 유형 표는 `banki/decks.py`의 `CARD_TYPES`
+한 곳에만 있고, 빌드가 덱 목록과 함께 `data/decks.json`으로 내보내 브라우저가 읽습니다.
+
+| 카드 유형 | 화면 | 꼭 있어야 하는 열 | 카드 id | 학습 모드 |
+|---|---|---|---|---|
+| `verse` | 테마 1 | `location` + `verse_`로 시작하는 열 하나 이상 | `location` | 학습 · 암송 · 받아쓰기 · 구절찾기 |
+| `sequence` | 테마 2 | `order`, `name_ko` | `name_ko` | 클릭 배열 · 받아쓰기 |
+| `qa` | 테마 3 | `id`, `category`, `question`, `answer` | `id` | 플래시카드 · 객관식 · 주관식 |
+
+### 덱 추가하기
+
+1. `data/`에 CSV를 넣습니다. 열 이름을 보고 카드 유형을 알아서 정하므로 이것만으로도 덱이 됩니다
+   (덱 id는 파일 이름에서 만들어집니다: `My Words.csv` → `my-words`).
+2. 이름과 id를 고정하려면 옆에 `<같은 이름>.deck.json`을 둡니다. **id를 고정해 두면 CSV 이름을
+   바꿔도 진도가 그대로 남습니다.**
+
+```json
+{
+  "id": "kpccw-2026-verses",
+  "title": "kpccw 2026 성경암송",
+  "description": "2026년 KPCCW 성경암송 구절",
+  "default": true,
+  "order": 1,
+  "modes": ["학습", "암송"],
+  "files": ["kpccw 2026 성경암송.csv"],
+  "aliases": ["옛 파일 이름.csv"]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `id` | 진도가 저장되는 키. 공백 없이, `.csv`로 끝나지 않게. 한 번 정하면 바꾸지 마세요 |
+| `title` · `description` · `icon` | 화면에 보이는 이름과 설명 |
+| `type` | `verse` · `sequence` · `qa`. 비우면 열 이름으로 정합니다 |
+| `modes` | 이 덱에서 쓸 학습 모드(카드 유형의 모드 중 일부). 비우면 전부 |
+| `files` | 덱을 이루는 CSV. 비우면 `<같은 이름>.csv`. 여러 개면 순서대로 이어 붙입니다 (`bible_books_66.deck.json`) |
+| `default` · `order` | 같은 카드 유형 안에서 먼저 보일 덱과 순서 |
+| `aliases` | 예전에 진도가 저장되던 이름. 파일 하나짜리 덱은 그 파일 이름이 자동으로 들어갑니다 |
+
+설명 파일이 잘못되면(없는 파일, 공백 있는 id, 없는 모드, 겹치는 id) 빌드가 멈춰서
+덱이 조용히 사라지는 일이 없습니다.
+
+### 진도 옮기기
+
+덱 이전에는 진도가 `"<CSV 파일 이름> <카드 id>"`로 저장됐습니다. 앱이 열릴 때
+`decks.json`의 `aliases`를 보고 이 브라우저의 진도(카드 상태 · 복습 기록 · 세션)를
+`"<덱 id> <카드 id>"`로 옮깁니다. 몇 번을 돌려도 결과가 같고, 어느 덱에도 속하지 않는
+옛 기록은 건드리지 않습니다. 덱 이전에 받아 둔 백업 파일(version 1)도 불러올 때 같은
+방식으로 옮겨집니다. 새 백업은 version 2입니다.
+
 ## Adding Verse Sets
 
-`data/` 폴더에 CSV를 넣으면 빌드 시 `manifest.json`에 자동 등록됩니다.
+`data/` 폴더에 CSV를 넣으면 빌드 시 `decks.json`에 덱으로 자동 등록됩니다.
 
 | Column | Required | Description |
 |---|---|---|
-| `location` | ✅ | Book, chapter, and verse (e.g. `Romans 8:28`) — also the SRS card key |
+| `location` | ✅ | Book, chapter, and verse (e.g. `Romans 8:28`) — also the card id progress is saved under |
 | `verse_krv` | ✅ | Verse text in Korean (개역개정 — 개역한글과 섞이지 않게 주의) |
 | `verse_niv` | ✅ | Verse text in English (NIV 2011 — 1984판과 표현이 다른 구절이 있으니 주의) |
 | `topic` | | 교재 진도 등 구절의 주제 — 있으면 장절 위에 함께 표시됩니다 |
@@ -195,7 +254,8 @@ A sample file with 10 verses is included at `data/sample_verses.csv`.
 
 ## Adding Question Banks (테마 3)
 
-Question banks are CSV files in `data/` whose name starts with `quiz_`. Columns:
+Question banks are CSV files in `data/` with the columns below (the `qa` card type —
+recognized by its header, so the `quiz_` file-name prefix is now just a convention). Columns:
 
 | Column | Required | Description |
 |---|---|---|

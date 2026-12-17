@@ -8,18 +8,19 @@ import * as router from '../router.js';
 import * as hints from '../lib/hints.js';
 import * as audio from '../lib/audio.js';
 import * as datasets from '../lib/datasets.js';
+import * as decks from '../lib/decks.js';
 import { BIBLE_BOOK_EMOJIS, BIBLE_BOOK_HINTS, getBookEmoji } from '../lib/bible-data.js';
 import { orderingCertificate } from '../lib/certificate.js';
 import { shuffleSpread } from '../lib/util.js';
 
-const DATASETS = {
-  '구약 39권': ['bible_books_ot.csv'],
-  '신약 27권': ['bible_books_nt.csv'],
-  '구약+신약 66권': ['bible_books_ot.csv', 'bible_books_nt.csv'],
-};
-
 const CLICK = '클릭 배열';
 const TYPING = '받아쓰기';
+
+// Values are the sequence card type's modes in banki/decks.py; a deck may list fewer.
+const MODE_OPTIONS = [
+  { value: CLICK, label: '🖱️ 클릭 배열', desc: '순서대로 눌러 배열합니다', jump: '🖱️ 여기부터 클릭 배열' },
+  { value: TYPING, label: '✍️ 받아쓰기', desc: '순서대로 직접 입력합니다', jump: '✍️ 여기부터 받아쓰기' },
+];
 const MAX_HINT = 2;
 
 const state = {};
@@ -28,7 +29,7 @@ function reset() {
   Object.assign(state, {
     stage: 'setup',
     userName: '',
-    datasetName: '구약 39권',
+    deckId: '',
     uploadedWords: null,
     uploadedName: '',
     useUpload: false,
@@ -52,9 +53,25 @@ function reset() {
 
 // ---------- lifecycle ----------
 
+function currentDeck() {
+  return decks.getDeck(state.deckId);
+}
+
+/** Modes on offer: the picked deck's, or every mode for a learner's own upload. */
+function allowedModes() {
+  if (state.useUpload) return MODE_OPTIONS;
+  return MODE_OPTIONS.filter((m) => decks.allowsMode(currentDeck(), m.value));
+}
+
+function fitModeToDeck() {
+  if (!allowedModes().some((m) => m.value === state.mode)) {
+    state.mode = (allowedModes()[0] || MODE_OPTIONS[0]).value;
+  }
+}
+
 /**
- * Resolve the chosen dataset — the learner's upload if there is one, else the
- * bundled CSVs — and hand the word list to `then`. Shared by 게임 시작 and 읽기.
+ * Resolve the chosen word list — the learner's upload if there is one, else
+ * the picked deck — and hand it to `then`. Shared by 게임 시작 and 읽기.
  */
 function withWords(then) {
   if (state.useUpload && state.uploadedWords) {
@@ -62,14 +79,18 @@ function withWords(then) {
     router.rerender();
     return;
   }
-  Promise.all(DATASETS[state.datasetName].map(datasets.loadOrdering))
-    .then((lists) => {
-      const words = lists.flat();
+  const deck = currentDeck();
+  if (!deck) {
+    toast('덱을 찾지 못했습니다');
+    return;
+  }
+  datasets.loadDeck(deck)
+    .then((words) => {
       if (!words.length) {
         toast('데이터를 불러오지 못했습니다');
         return;
       }
-      then(words, state.datasetName);
+      then(words, deck.title);
       router.rerender();
     })
     .catch((err) => toast(err.message));
@@ -112,7 +133,7 @@ function answerWrong(message) {
 // ---------- setup ----------
 
 function renderSetup() {
-  const datasetOptions = Object.keys(DATASETS).map((name) => ({ value: name, label: name }));
+  const datasetOptions = decks.decksOfType('sequence').map((d) => ({ value: d.id, label: d.title }));
 
   return html`
     ${raw(appbar({ title: '🔢 단어 순서 외우기', sub: '성경 66권의 순서' }))}
@@ -129,7 +150,7 @@ function renderSetup() {
       <div class="stack-sm stack">
         <span class="section-label">데이터셋</span>
         ${raw(segmented('dataset', datasetOptions,
-          state.useUpload ? null : state.datasetName))}
+          state.useUpload ? null : state.deckId))}
         <label class="btn btn--sm" style="cursor:pointer">
           ${state.useUpload ? `📄 ${state.uploadedName}` : '📄 내 CSV 올리기 (order, name_ko, name_en)'}
           <input type="file" accept=".csv,text/csv" data-change="upload" class="sr-only">
@@ -138,10 +159,7 @@ function renderSetup() {
 
       <div class="stack-sm stack">
         <span class="section-label">게임 방식</span>
-        ${raw(segmented('mode', [
-          { value: CLICK, label: '🖱️ 클릭 배열', desc: '순서대로 눌러 배열합니다' },
-          { value: TYPING, label: '✍️ 받아쓰기', desc: '순서대로 직접 입력합니다' },
-        ], state.mode))}
+        ${raw(segmented('mode', allowedModes(), state.mode))}
       </div>
 
       <div class="card">
@@ -185,10 +203,9 @@ function readItem(word, index) {
         </div>
       </div>
       <div class="readitem__acts">
+        ${allowedModes().map((m) => `
         <button class="btn btn--sm" data-act="read-jump" data-index="${index}"
-          data-mode="${esc(CLICK)}">🖱️ 여기부터 클릭 배열</button>
-        <button class="btn btn--sm" data-act="read-jump" data-index="${index}"
-          data-mode="${esc(TYPING)}">✍️ 여기부터 받아쓰기</button>
+          data-mode="${esc(m.value)}">${esc(m.jump)}</button>`).join('')}
       </div>
     </article>
   `;
@@ -363,8 +380,12 @@ function renderClear() {
 export default {
   name: 'ordering',
 
-  enter() {
+  enter(params = {}) {
     reset();
+    // app.js loads the registry before the first screen, so this is synchronous.
+    const deck = decks.pickDeck('sequence', params.deck);
+    state.deckId = deck ? deck.id : '';
+    fitModeToDeck();
   },
 
   render() {
@@ -412,8 +433,9 @@ export default {
   onAction(action, el) {
     switch (action) {
       case 'dataset':
-        state.datasetName = el.dataset.value;
+        state.deckId = el.dataset.value;
         state.useUpload = false;
+        fitModeToDeck();
         break;
 
       case 'mode':

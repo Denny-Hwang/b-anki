@@ -2,6 +2,7 @@
 
 import { html, raw, esc, todayLabel } from '../ui.js';
 import * as storage from '../lib/storage.js';
+import { deckTitle } from '../lib/decks.js';
 import { addDays } from '../lib/util.js';
 
 const CHART_DAYS = 30;
@@ -55,7 +56,7 @@ export function statsPanel(name) {
         <ul class="list">
           ${stats.sessions.map((s) => raw(`<li>${
             esc(s.started_at.slice(0, 16).replace('T', ' '))
-          } · ${esc(s.set_name.replace(/\.csv$/i, ''))} · ${esc(s.mode)} · ${
+          } · ${esc(deckTitle(s.set_name))} · ${esc(s.mode)} · ${
             Number(s.cards_reviewed)}장${
             s.avg_score === null ? '' : ` · 평균 ${Math.round(s.avg_score)}%`
           }</li>`))}
@@ -80,10 +81,10 @@ export function statsPanel(name) {
   `;
 }
 
-/** "You keep missing these" list for one set. */
-export function hardCardsPanel(name, setName) {
+/** "You keep missing these" list for one deck. */
+export function hardCardsPanel(name, deckId) {
   if (!name) return '';
-  const cards = storage.getHardCards(name, setName, 10);
+  const cards = storage.getHardCards(name, deckId, 10);
   if (!cards.length) return '';
   return html`
     <details class="accordion">

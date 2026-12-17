@@ -1,8 +1,8 @@
 // Loads the bundled CSV data.
 //
-// A static host has no directory listing, so the file lists that
-// banki/data_loader.py built with os.listdir() come from data/manifest.json,
-// written by scripts/build_site.py at deploy time.
+// Which files exist, and which deck each belongs to, comes from the deck
+// registry (lib/decks.js → data/decks.json). This module only reads CSVs:
+// loadDeck() reads every file of a deck with the reader for its card type.
 
 import { parseCsv } from './csv.js';
 import { normalizeQuestion } from './quiz.js';
@@ -25,14 +25,6 @@ async function cached(key, produce) {
     cache.delete(key);
     throw err;
   }
-}
-
-export function loadManifest() {
-  return cached('manifest', async () => {
-    const response = await fetch(`${DATA_ROOT}/manifest.json`);
-    if (!response.ok) throw new Error('데이터 목록을 불러오지 못했습니다.');
-    return response.json();
-  });
 }
 
 /** Verse rows: { location, verse_krv, verse_niv }. */
@@ -60,6 +52,22 @@ export function loadQuiz(file) {
     if (!required.every((key) => key in rows[0])) return [];
     return rows.map(normalizeQuestion).filter((q) => q.question && q.answer);
   });
+}
+
+const READERS = {
+  verse: loadVerses,
+  qa: loadQuiz,
+  sequence: loadOrdering,
+};
+
+/**
+ * Every row of a deck, files concatenated in the order the deck lists them —
+ * verse rows, normalized questions, or book names, by card type.
+ */
+export function loadDeck(deck) {
+  const read = READERS[deck.type];
+  if (!read) return Promise.reject(new Error(`알 수 없는 카드 유형: ${deck.type}`));
+  return Promise.all(deck.files.map(read)).then((lists) => lists.flat());
 }
 
 /** Parse a learner-supplied ordering CSV. Returns null when columns are missing. */

@@ -3,6 +3,7 @@
 import * as router from './router.js';
 import * as ui from './ui.js';
 import { saveCertificatePng } from './lib/certificate.js';
+import { loadDecks } from './lib/decks.js';
 
 import homeView from './views/home.js';
 import verseView from './views/verse.js';
@@ -129,4 +130,9 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
   if (ui.currentTheme() === 'auto') ui.applyTheme();
 });
 
-router.navigate(router.routeFromHash());
+// The deck registry comes first: it says which decks and card types exist, and
+// loading it moves any progress saved under old file names to deck ids before
+// a screen reads it. If it fails, home says so instead of showing no themes.
+loadDecks()
+  .catch((err) => console.warn(err))
+  .finally(() => router.navigate(router.routeFromHash()));

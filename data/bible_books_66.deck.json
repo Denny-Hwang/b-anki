@@ -1,0 +1,9 @@
+{
+  "id": "bible-books-66",
+  "title": "구약+신약 66권",
+  "files": [
+    "bible_books_ot.csv",
+    "bible_books_nt.csv"
+  ],
+  "order": 3
+}

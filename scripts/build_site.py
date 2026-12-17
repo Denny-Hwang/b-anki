@@ -1,8 +1,8 @@
 """Assemble the static site served by GitHub Pages.
 
-Copies web/ and data/ into _site/ and writes data/manifest.json — a static host
-has no directory listing, so the file lists that banki/data_loader.py built with
-os.listdir() have to be baked in at build time.
+Copies web/ and the CSVs in data/ into _site/ and writes data/decks.json — the
+deck registry from banki/decks.py. A static host has no directory listing, so
+which decks exist, their card types and study modes are baked in at build time.
 
     python3 scripts/build_site.py && python3 -m http.server -d _site 8000
 """
@@ -15,37 +15,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from banki import config  # noqa: E402
+from banki import decks  # noqa: E402
 
 WEB_DIR = os.path.join(ROOT, "web")
 DATA_DIR = os.path.join(ROOT, "data")
 
 #: Development-only files that must not reach the published site.
 EXCLUDE = {"package.json", "tests", "node_modules"}
-
-
-def ordered(files, preferred):
-    """Sorted, but with the bundled default first — matching data_loader.py."""
-    files = sorted(files)
-    if preferred in files:
-        files.remove(preferred)
-        files.insert(0, preferred)
-    return files
-
-
-def build_manifest():
-    names = [f for f in os.listdir(DATA_DIR) if f.endswith(".csv")]
-    verse = [
-        f for f in names
-        if not f.startswith("bible_books_") and not f.startswith(config.QUIZ_FILE_PREFIX)
-    ]
-    ordering = [f for f in names if f.startswith("bible_books_")]
-    quiz = [f for f in names if f.startswith(config.QUIZ_FILE_PREFIX)]
-    return {
-        "verse": ordered(verse, config.DEFAULT_FILE),
-        "ordering": sorted(ordering),
-        "quiz": ordered(quiz, config.DEFAULT_QUIZ_FILE),
-    }
 
 
 def copy_web(out_dir):
@@ -78,16 +54,20 @@ def main():
     for name in csvs:
         shutil.copy2(os.path.join(DATA_DIR, name), os.path.join(data_out, name))
 
-    manifest = build_manifest()
-    with open(os.path.join(data_out, "manifest.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    try:
+        registry = decks.build_registry(DATA_DIR)
+    except decks.DeckError as err:
+        sys.exit(f"deck error: {err}")
+    with open(os.path.join(data_out, "decks.json"), "w", encoding="utf-8") as f:
+        json.dump(registry, f, ensure_ascii=False, indent=2)
 
     # Pages runs Jekyll by default, which would skip files starting with "_".
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
 
     print(f"built {out_dir}")
-    print(f"  구절집 {len(manifest['verse'])} · 순서 {len(manifest['ordering'])} "
-          f"· 문제집 {len(manifest['quiz'])}")
+    for card_type in registry["card_types"]:
+        ids = [d["id"] for d in registry["decks"] if d["type"] == card_type]
+        print(f"  {card_type}: {len(ids)} decks · {', '.join(ids)}")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ on:
       - 'web/**'
       - 'data/**'
       - 'scripts/build_site.py'
-      - 'banki/config.py'
+      - 'banki/decks.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      # build_site.py only needs banki/config.py, which is stdlib-only —
+      # build_site.py only needs banki/decks.py, which is stdlib-only —
       # no dependency install required.
       - name: Build static site
         run: python3 scripts/build_site.py
