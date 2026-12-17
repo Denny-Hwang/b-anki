@@ -2,8 +2,8 @@
 import os
 
 BIBLE_VERSIONS = {
-    "개역개정": "verse_krv",
-    "NIV": "verse_niv",
+    "개역한글": "verse_krv",
+    "WEB": "verse_niv",
 }
 
 DEFAULT_FILE = "kpccw 2026 성경암송.csv"

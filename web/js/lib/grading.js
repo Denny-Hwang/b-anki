@@ -193,7 +193,7 @@ export function alignToAnswer(userText, answerText) {
 /**
  * Dictation score that ignores how the learner spaced the verse.
  *
- * The 개역개정 prints some words apart that people run together (아무 것도,
+ * The Korean Bible prints some words apart that people run together (아무 것도,
  * 도와 주리라, 새 것이) and the reverse; positional word matching would score
  * the rest of the verse as wrong after the first such word. Same result shape
  * as computeWordMatch, so renderWordComparison works on it unchanged.

@@ -16,7 +16,7 @@ def test_empty_answer():
 
 
 def test_punctuation_tolerance():
-    # NIV uses commas/periods; ignore them
+    # English text uses commas/periods; ignore them
     r = compute_word_match(
         "Love is patient love is kind",
         "Love is patient, love is kind.",
