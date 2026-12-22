@@ -107,7 +107,8 @@ decks.useRegistry(registry);
 
 test('every card type with decks is offered, in registry order', () => {
   assert.deepEqual(decks.activeCardTypes().map((t) => t.name), ['verse', 'sequence', 'qa']);
-  assert.deepEqual(decks.activeCardTypes().map((t) => t.view), ['verse', 'ordering', 'quiz']);
+  // One study screen serves every card type.
+  assert.deepEqual(decks.activeCardTypes().map((t) => t.view), ['study', 'study', 'study']);
 });
 
 test('each type opens on its default deck', () => {
