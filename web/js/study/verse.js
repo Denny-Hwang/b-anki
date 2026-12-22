@@ -1,8 +1,12 @@
-// Theme 1 — verse memorization: 학습 (read / hide / recall), 암송, 받아쓰기.
+// Verse cards: 학습 (read / hide / recall), 암송, 받아쓰기, 구절 찾기.
+//
+// One of the card type adapters of the study screen (views/study.js). The deck,
+// the learner's name and the mode are the screen's shared state (study/shell.js);
+// this file is the verse session itself.
 
 import {
-  html, raw, esc, appbar, progress, segmented, toggle, toast,
-  scoreClass, readInput, celebrate, wireListFilter,
+  html, raw, esc, progress, toggle, toast,
+  scoreClass, readInput, celebrate,
 } from '../ui.js';
 import * as router from '../router.js';
 import * as storage from '../lib/storage.js';
@@ -18,7 +22,12 @@ import * as datasets from '../lib/datasets.js';
 import * as decks from '../lib/decks.js';
 import { verseCertificate } from '../lib/certificate.js';
 import { shuffleSpread, todayISO } from '../lib/util.js';
-import { statsPanel, hardCardsPanel } from './stats.js';
+import { statsPanel, hardCardsPanel } from '../views/stats.js';
+import {
+  shared, currentDeck, bar, deckField, nameField, modeField, jumpButtons,
+  searchField, searchEmpty,
+} from './shell.js';
+import { modeInfo } from './modes.js';
 
 const VERSIONS = { 개역한글: 'verse_krv', WEB: 'verse_niv' };
 const BOTH = '둘 다';
@@ -26,14 +35,8 @@ const MAX_HINT = 4;
 const OPTS_KEY = 'verseOpts';
 const RATING_EMOJI = { [srs.AGAIN]: '🔁', [srs.HARD]: '😅', [srs.GOOD]: '🙂', [srs.EASY]: '🎉' };
 
-// Values are the verse card type's modes in banki/decks.py; a deck may list fewer.
-const MODE_OPTIONS = [
-  { value: '학습', label: '학습', desc: '구절을 보고 가린 뒤 떠올립니다' },
-  { value: '암송', label: '테스트 · 암송', desc: '가려진 구절을 기억해 확인합니다' },
-  { value: '받아쓰기', label: '테스트 · 받아쓰기', desc: '직접 입력해 정확도를 채점합니다' },
-  { value: '구절찾기', label: '테스트 · 구절 찾기', desc: '구절 내용을 보고 어느 장절인지 맞춥니다' },
-];
-const JUMP_LABELS = { 학습: '📖 학습', 암송: '🎤 암송', 받아쓰기: '✍️ 받아쓰기', 구절찾기: '🔎 구절 찾기' };
+const LEARN = '학습';
+const FIND = '구절찾기';
 
 const state = {};
 
@@ -69,29 +72,9 @@ function saveOpts() {
   });
 }
 
-/** The deck picked on the setup screen. */
-function currentDeck() {
-  return decks.getDeck(state.deckId);
-}
-
-/** The picked mode as one value from the card type's modes ('학습', '암송', …). */
-function modeValue() {
-  return state.appMode === '학습' ? '학습' : state.testMode;
-}
-
-function setModeValue(value) {
-  if (value === '학습') {
-    state.appMode = '학습';
-  } else {
-    state.appMode = '테스트';
-    state.testMode = value;
-  }
-}
-
-/** Keep the picked mode one the deck supports (a deck may offer fewer). */
-function fitModeToDeck() {
-  const fitted = decks.fitMode(currentDeck(), modeValue());
-  if (fitted && fitted !== modeValue()) setModeValue(fitted);
+/** 학습 reads and hides; every other mode is a test of recall. */
+function learning() {
+  return shared.mode === LEARN;
 }
 
 /**
@@ -99,7 +82,7 @@ function fitModeToDeck() {
  * Setup counts the picked deck, the reading list the rows it is showing.
  */
 function setSize() {
-  return state.stage === 'read' ? state.rows.length : (state.totals[state.deckId] || 0);
+  return state.stage === 'read' ? state.rows.length : (state.totals[shared.deckId] || 0);
 }
 
 /** Learn how many verses the picked deck holds, so the count can be shown against it. */
@@ -116,17 +99,11 @@ function reset() {
     stage: 'setup',
     loading: true,
     error: '',
-    decks: [],
-    deckId: '',
     version: '개역한글',
     readVersion: '개역한글',
-    readSearch: '',
     focusOnly: false,
     totals: {},
     hasSession: false,
-    appMode: '학습',
-    testMode: '암송',
-    userName: storage.getPrefs().lastUser || '',
     ...savedOpts(),
     rows: [],
     verseCol: 'verse_krv',
@@ -180,9 +157,9 @@ function startSession({ startIndex = null } = {}) {
     // priority (every card, the first time through) keep the shuffled order
     // instead of falling back to the CSV order.
     const pool = state.shuffle ? shuffleSpread([...indices]) : indices;
-    if (state.useSrs && state.userName) {
+    if (state.useSrs && shared.userName) {
       const locations = state.rows.map((r) => r.location);
-      const saved = storage.loadCardStates(state.userName, state.deckId, locations);
+      const saved = storage.loadCardStates(shared.userName, shared.deckId, locations);
       const cardStates = {};
       indices.forEach((i) => { cardStates[i] = saved[locations[i]] || srs.newCardState(); });
       order = srs.sortForSession(cardStates, pool, todayISO(), { keepOrder: state.shuffle });
@@ -206,9 +183,9 @@ function startSession({ startIndex = null } = {}) {
   state.startedAt = Date.now();
   resetCardUi();
 
-  if (state.userName) {
-    const mode = state.appMode === '학습' ? '학습' : `테스트-${state.testMode}`;
-    state.sessionId = storage.startSession(state.userName, state.deckId, mode);
+  if (shared.userName) {
+    const mode = learning() ? LEARN : `테스트-${shared.mode}`;
+    state.sessionId = storage.startSession(shared.userName, shared.deckId, mode);
   } else {
     state.sessionId = null;
   }
@@ -235,17 +212,17 @@ function advanceCursor() {
 
 /** SRS ratings only exist when progress is being saved. */
 function srsActive() {
-  return state.useSrs && !!state.userName;
+  return state.useSrs && !!shared.userName;
 }
 
 /** Response-time data for the review log, or null outside the test modes. */
 function paceLog(attempt, rating) {
-  if (!attempt || state.appMode === '학습') return null;
+  if (!attempt || learning()) return null;
   // A recitation rated by hand has no accuracy of its own: take it from the rating.
   const accuracy = attempt.accuracy
     || (rating >= srs.GOOD ? 'solid' : rating === srs.HARD ? 'weak' : 'fail');
   return {
-    mode: state.testMode,
+    mode: shared.mode,
     seconds: Math.round(attempt.ms / 100) / 10,
     ratio: Math.round(attempt.ratio * 100) / 100,
     ok: accuracy === 'solid' || accuracy === 'okay',
@@ -286,13 +263,13 @@ function recordCompletion(score, rating) {
     ? { completed: true, rating }
     : { completed: true, rating, score };
 
-  if (state.userName && !practice) {
+  if (shared.userName && !practice) {
     state.reviewed.add(index);
-    const previous = storage.getCardState(state.userName, state.deckId, location)
+    const previous = storage.getCardState(shared.userName, shared.deckId, location)
       || srs.newCardState();
-    storage.saveCardState(state.userName, state.deckId, location,
+    storage.saveCardState(shared.userName, shared.deckId, location,
       srs.review(previous, rating, todayISO()));
-    storage.logReview(state.userName, state.deckId, location, rating, score,
+    storage.logReview(shared.userName, shared.deckId, location, rating, score,
       paceLog(attempt, rating));
   }
 
@@ -325,11 +302,11 @@ function resetCardUi() {
 function captureAttempt({ score = null, accuracy = null } = {}) {
   if (state.attempt) return;
   const { text } = currentCard();
-  const mode = state.testMode;
+  const mode = shared.mode;
   const ms = clock.elapsedMs();
   const ratio = pace.paceRatio(ms / 1000, pace.expectedSeconds(mode, text));
-  const baseline = state.userName
-    ? pace.paceBaseline(storage.getPaceRatios(state.userName, mode))
+  const baseline = shared.userName
+    ? pace.paceBaseline(storage.getPaceRatios(shared.userName, mode))
     : pace.DEFAULT_BASELINE;
   state.attempt = {
     ms, ratio, score, accuracy, hints: state.hintsUsed, tier: pace.speedTier(ratio, baseline),
@@ -370,7 +347,7 @@ function finishSession() {
     const scores = Object.values(state.results)
       .filter((r) => typeof r.score === 'number').map((r) => r.score);
     const average = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
-    storage.endSession(state.userName, state.sessionId,
+    storage.endSession(shared.userName, state.sessionId,
       Object.keys(state.results).length, average);
     state.sessionEnded = true;
   }
@@ -385,7 +362,7 @@ function finishSession() {
 // ---------- setup screen ----------
 
 function findingMode() {
-  return state.appMode !== '학습' && state.testMode === '구절찾기';
+  return shared.mode === FIND;
 }
 
 /** 구절 찾기 only: how much of the verse is shown. */
@@ -427,7 +404,7 @@ function countField() {
   const total = setSize();
   if (!total) {
     // Counted as 0 means the file is empty or unreadable: nothing to choose from.
-    if (state.deckId in state.totals) return '';
+    if (shared.deckId in state.totals) return '';
     return html`
       <div class="field">
         <span class="label">학습할 구절 수</span>
@@ -463,34 +440,21 @@ function countField() {
 function renderSetup() {
   if (state.loading) {
     return html`
-      ${raw(appbar({ title: '📖 성경구절 암기' }))}
+      ${raw(bar())}
       <div class="empty">불러오는 중…</div>
     `;
   }
-  if (state.error) {
-    return html`
-      ${raw(appbar({ title: '📖 성경구절 암기' }))}
-      <div class="card"><p class="keep-all">${state.error}</p></div>
-    `;
-  }
 
-  const dueCount = state.userName && storage.hasUser(state.userName)
-    ? storage.getDueCount(state.userName, state.deckId, todayISO())
+  const dueCount = shared.userName && storage.hasUser(shared.userName)
+    ? storage.getDueCount(shared.userName, shared.deckId, todayISO())
     : 0;
 
   return html`
-    ${raw(appbar({ title: '📖 성경구절 암기', sub: '학습 · 암송 · 받아쓰기 · 구절 찾기' }))}
+    ${raw(bar({ sub: '구절 · 학습 · 암송 · 받아쓰기 · 구절 찾기' }))}
 
     <div class="stack">
       <div class="card stack">
-        <div class="field">
-          <label class="label" for="verse-file">학습할 구절집</label>
-          <select class="select" id="verse-file" data-change="file">
-            ${state.decks.map((d) => raw(
-              `<option value="${esc(d.id)}"${d.id === state.deckId ? ' selected' : ''}>${esc(d.title)}</option>`,
-            ))}
-          </select>
-        </div>
+        ${raw(deckField())}
 
         <div class="field">
           <label class="label" for="verse-version">성경 버전</label>
@@ -504,25 +468,20 @@ function renderSetup() {
 
       <div class="stack-sm stack">
         <span class="section-label">모드</span>
-        ${raw(segmented('mode', MODE_OPTIONS
-          .filter((m) => decks.allowsMode(currentDeck(), m.value)), modeValue()))}
+        ${raw(modeField())}
       </div>
 
       ${findingMode() ? raw(maskPanel()) : ''}
 
       <div class="card stack">
-        <div class="field">
-          <label class="label" for="verse-name">이름 (선택 · 진도와 통계 저장용)</label>
-          <input class="input" id="verse-name" data-change="name" value="${state.userName}"
-            placeholder="이름을 입력하세요" autocomplete="off">
-        </div>
+        ${raw(nameField())}
         ${dueCount > 0
           ? raw(`<div class="flash flash--info">📅 오늘 복습할 카드 ${dueCount}개</div>`)
           : ''}
         ${raw(countField())}
         ${raw(toggle('toggle-srs', '간격 반복 학습 (SRS)', state.useSrs,
           '어려웠던 카드는 자주, 쉬운 카드는 드물게 나옵니다'))}
-        ${state.useSrs && state.appMode !== '학습'
+        ${state.useSrs && !learning()
           ? raw(toggle('toggle-auto', '⏱️ 자동 난이도 (반응 시간)', state.autoRate,
             '정답 여부와 걸린 시간으로 난이도를 자동 평가합니다. 틀리거나 어려웠던 카드는 같은 세션에서 다시 나옵니다'))
           : ''}
@@ -568,10 +527,7 @@ function readItem(row, index) {
   const speak = audio.ttsSupported()
     ? `<button class="btn btn--sm btn--ghost" data-act="read-speak" data-index="${index}">🔊 듣기</button>`
     : '';
-  const jumps = MODE_OPTIONS
-    .filter((m) => decks.allowsMode(currentDeck(), m.value))
-    .map((m) => `<button class="btn btn--sm" data-act="read-jump" data-index="${index}" data-mode="${esc(m.value)}">${esc(JUMP_LABELS[m.value])}</button>`)
-    .join('');
+  const jumps = jumpButtons({ index });
 
   return `
     <article class="readitem" data-search="${esc(haystack)}">
@@ -598,15 +554,11 @@ function renderRead() {
   else if (limit) scopeLabel = `고른 구절부터 최대 ${limit}구절을 이어서 학습합니다`;
 
   return html`
-    ${raw(appbar({ title: '📖 성경구절 암기', sub: '읽기', font: true }))}
+    ${raw(bar({ sub: '읽기', font: true }))}
 
     <div class="stack">
       <div class="card stack stack-sm">
-        <div class="field">
-          <label class="label" for="read-search">🔎 구절 찾기</label>
-          <input class="input" id="read-search" placeholder="장절 · 주제 · 본문으로 검색"
-            autocomplete="off">
-        </div>
+        ${raw(searchField({ label: '🔎 구절 찾기', placeholder: '장절 · 주제 · 본문으로 검색' }))}
         <div class="field">
           <span class="label">표시할 성경 버전</span>
           <div class="chips">
@@ -629,7 +581,7 @@ function renderRead() {
       <div class="readlist">
         ${state.rows.map((row, i) => raw(readItem(row, i)))}
       </div>
-      <div class="empty" id="read-search-empty" hidden>검색 결과가 없습니다</div>
+      ${raw(searchEmpty())}
 
       <button class="btn btn--block" data-act="back-setup">🔙 설정으로 돌아가기</button>
     </div>
@@ -672,7 +624,7 @@ function speakButton() {
 function navButtons({ extra = '' } = {}) {
   // The list shows every verse in full, so it stays out of the test modes —
   // there it would just be the answer sheet.
-  const backToList = state.appMode === '학습'
+  const backToList = learning()
     ? '<button class="btn btn--sm btn--ghost" data-act="to-read">📖 목록</button>'
     : '';
   return html`
@@ -946,7 +898,7 @@ function renderQueueEnd() {
     return renderDone();
   }
   return html`
-    ${raw(appbar({ title: '📖 성경구절 암기', font: true }))}
+    ${raw(bar({ font: true }))}
     <div class="card stack">
       <p class="keep-all">건너뛴 구절이 ${remaining.length}개 있습니다.</p>
       <div class="grid-2">
@@ -964,13 +916,13 @@ function renderDone() {
   const detail = Object.entries(state.results).filter(([, r]) => typeof r.score === 'number');
 
   return html`
-    ${raw(appbar({ title: '📖 성경구절 암기' }))}
+    ${raw(bar())}
     <div class="stack">
       ${raw(verseCertificate({
-        name: state.userName,
+        name: shared.userName,
         results: state.results,
         total,
-        setLabel: decks.deckTitle(state.deckId),
+        setLabel: decks.deckTitle(shared.deckId),
       }))}
 
       ${detail.length ? raw(html`
@@ -986,12 +938,12 @@ function renderDone() {
         </details>
       `) : ''}
 
-      ${state.userName ? raw(html`
+      ${shared.userName ? raw(html`
         <details class="accordion">
           <summary>📊 내 학습 통계</summary>
           <div class="accordion__body stack">
-            ${raw(statsPanel(state.userName))}
-            ${raw(hardCardsPanel(state.userName, state.deckId))}
+            ${raw(statsPanel(shared.userName))}
+            ${raw(hardCardsPanel(shared.userName, shared.deckId))}
           </div>
         </details>
       `) : ''}
@@ -1014,19 +966,17 @@ function renderRun() {
   const card = currentCard();
   const total = state.order.length;
   const done = state.completed.size;
-  const finding = state.appMode !== '학습' && state.testMode === '구절찾기';
-  const modeLabel = state.appMode === '학습'
-    ? '학습'
-    : `테스트 · ${finding ? '구절 찾기' : state.testMode}`;
+  const finding = findingMode();
+  const modeLabel = modeInfo('verse', shared.mode).label;
 
   let body;
-  if (state.appMode === '학습') body = renderLearning(card);
+  if (learning()) body = renderLearning(card);
   else if (finding) body = renderFind(card);
-  else if (state.testMode === '암송') body = renderRecitation(card);
+  else if (shared.mode === '암송') body = renderRecitation(card);
   else body = renderDictation(card);
 
   return html`
-    ${raw(appbar({ title: '📖 성경구절 암기', sub: modeLabel, font: true }))}
+    ${raw(bar({ sub: modeLabel, font: true }))}
     <div class="stack">
       ${raw(progress(done, total))}
       <p class="meta">진행 ${done} / ${total}</p>
@@ -1041,31 +991,29 @@ function renderRun() {
   `;
 }
 
-// ---------- view ----------
+// ---------- adapter ----------
 
 export default {
-  name: 'verse',
+  type: 'verse',
+  defaultMode: LEARN,
 
-  enter(params = {}) {
+  /** A deck of this card type was opened. */
+  enter() {
     reset();
-    decks.loadDecks()
-      .then(() => {
-        state.decks = decks.decksOfType('verse');
-        const deck = decks.pickDeck('verse', params.deck);
-        state.deckId = deck ? deck.id : '';
-        if (!deck) state.error = '구절 덱을 찾지 못했습니다.';
-        fitModeToDeck();
-        return loadTotal();
-      })
-      .then(() => {
-        state.loading = false;
-        router.rerender();
-      })
-      .catch((err) => {
-        state.loading = false;
-        state.error = err.message;
-        router.rerender();
+    loadTotal().then(() => {
+      state.loading = false;
+      router.rerender();
+    });
+  },
+
+  /** Another deck of this card type was picked on the setup screen. */
+  onDeck() {
+    // A deck seen before is known already; a new one fills in its count shortly.
+    if (!(shared.deckId in state.totals)) {
+      loadTotal().then(() => {
+        if (state.stage === 'setup') router.rerender();
       });
+    }
   },
 
   render() {
@@ -1080,29 +1028,11 @@ export default {
       input.value = state.draft;
       input.focus();
     }
-    const search = document.getElementById('read-search');
-    if (search) {
-      search.value = state.readSearch;
-      wireListFilter('read-search', '.readitem', (query) => { state.readSearch = query; });
-    }
   },
 
   onChange(action, el) {
-    if (action === 'file') {
-      state.deckId = el.value;
-      fitModeToDeck();
-      // A deck seen before is known already; a new one fills in its count shortly.
-      if (!(state.deckId in state.totals)) {
-        loadTotal().then(() => {
-          if (state.stage === 'setup') router.rerender();
-        });
-      }
-    } else if (action === 'version') {
-      state.version = el.value;
-    } else if (action === 'name') {
-      state.userName = el.value.trim();
-      if (state.userName) storage.setPref('lastUser', state.userName);
-    }
+    if (action !== 'version') return;
+    state.version = el.value;
     router.rerender();
   },
 
@@ -1111,10 +1041,6 @@ export default {
       && state.cursor < state.order.length ? currentCard() : null;
 
     switch (action) {
-      case 'mode':
-        setModeValue(el.dataset.value);
-        break;
-
       case 'toggle-srs':
         state.useSrs = !state.useSrs;
         saveOpts();
@@ -1162,11 +1088,11 @@ export default {
               return;
             }
             state.rows = rows;
-            state.totals[state.deckId] = rows.length;
-            if (state.userName) storage.getOrCreateUser(state.userName);
+            state.totals[shared.deckId] = rows.length;
+            if (shared.userName) storage.getOrCreateUser(shared.userName);
             if (wantsReading) {
               state.readVersion = state.version;
-              state.readSearch = '';
+              shared.readSearch = '';
               state.hasSession = false;
               state.stage = 'read';
             } else {
@@ -1196,13 +1122,7 @@ export default {
 
       // Jump straight from the verse being read into memorizing that verse.
       case 'read-jump': {
-        const mode = el.dataset.mode;
-        if (mode === '학습') {
-          state.appMode = '학습';
-        } else {
-          state.appMode = '테스트';
-          state.testMode = mode;
-        }
+        shared.mode = el.dataset.mode;
         // 둘 다 is a reading-only option; memorize the Korean text then.
         state.version = state.readVersion === 'WEB' ? 'WEB' : '개역한글';
         state.verseCol = VERSIONS[state.version];
@@ -1268,7 +1188,7 @@ export default {
         state.submitted = true;
         state.hintLevel = 0;
         if (card) {
-          const score = state.testMode === '구절찾기'
+          const score = findingMode()
             ? reference.gradeReference(state.lastAnswer, card.location).score
             : grading.gradeDictation(state.lastAnswer, card.text).score;
           captureAttempt({ score, accuracy: pace.accuracyFromScore(score) });

@@ -51,6 +51,9 @@ jobs:
       - name: Deck registry and progress migration
         run: node web/tests/decks.test.mjs
 
+      - name: The one study screen, for every card type
+        run: node web/tests/study.test.mjs
+
   e2e:
     name: Browser smoke test
     # Pinned: ubuntu-latest now resolves to 26.04, where Playwright 1.56.1

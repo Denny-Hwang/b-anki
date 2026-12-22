@@ -28,13 +28,14 @@ DESCRIPTOR_SUFFIX = ".deck.json"
 #:
 #: ``required`` columns identify the type when a CSV is inferred; ``id_column``
 #: is the per-card key progress is saved under; ``modes`` are the study modes
-#: the type's screen offers, as the values that screen already uses; ``view`` is
-#: the web route that renders the type. The ``home`` block is the card the home
-#: screen shows for the type.
+#: the type's cards can be drilled in; ``view`` is the web route that studies the
+#: type — every type shares the one study screen, which picks its card type
+#: adapter by the type's name. The ``home`` block is the card the home screen
+#: shows for the type.
 CARD_TYPES = {
     "verse": {
         "label": "구절",
-        "view": "verse",
+        "view": "study",
         "required": ["location"],
         "required_prefix": "verse_",
         "id_column": "location",
@@ -50,7 +51,7 @@ CARD_TYPES = {
     },
     "sequence": {
         "label": "순서",
-        "view": "ordering",
+        "view": "study",
         "required": ["order", "name_ko"],
         "required_prefix": None,
         "id_column": "name_ko",
@@ -66,7 +67,7 @@ CARD_TYPES = {
     },
     "qa": {
         "label": "문답",
-        "view": "quiz",
+        "view": "study",
         "required": ["id", "category", "question", "answer"],
         "required_prefix": None,
         "id_column": "id",

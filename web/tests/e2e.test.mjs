@@ -90,11 +90,11 @@ const DECK_ID = {
 async function openVerseSetup(page, name, file) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-name');
-  await page.fill('#verse-name', name);
-  await page.locator('#verse-name').blur();
+  await page.waitForSelector('#study-name');
+  await page.fill('#study-name', name);
+  await page.locator('#study-name').blur();
   await page.waitForTimeout(120);
-  if (file) await page.selectOption('#verse-file', DECK_ID[file] || file);
+  if (file) await page.selectOption('#study-deck', DECK_ID[file] || file);
 }
 
 // A nested html`` template interpolated without raw() gets escaped and renders
@@ -141,11 +141,11 @@ async function run() {
   // ---------- theme 1: dictation ----------
   console.log('\n테마 1 · 받아쓰기');
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  ok('구절집 목록을 불러왔다', (await page.locator('#verse-file option').count()) >= 3);
+  await page.waitForSelector('#study-deck');
+  ok('구절집 목록을 불러왔다', (await page.locator('#study-deck option').count()) >= 3);
 
-  await page.fill('#verse-name', '테스트학습자');
-  await page.locator('#verse-name').blur();
+  await page.fill('#study-name', '테스트학습자');
+  await page.locator('#study-name').blur();
   await page.waitForTimeout(120);
   await click(page, '테스트 · 받아쓰기');
   await click(page, '시작하기');
@@ -195,7 +195,7 @@ async function run() {
   console.log('\n테마 1 · 학습 모드');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
+  await page.waitForSelector('#study-deck');
   await click(page, '시작하기');
   await page.waitForTimeout(200);
   ok('학습 모드가 기본이다', (await bodyText(page)).includes('가리기'));
@@ -291,9 +291,9 @@ async function run() {
   console.log('\n테마 1 · 암송 · 이전');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-name');
-  await page.fill('#verse-name', '암송테스터');
-  await page.locator('#verse-name').blur();
+  await page.waitForSelector('#study-name');
+  await page.fill('#study-name', '암송테스터');
+  await page.locator('#study-name').blur();
   await page.waitForTimeout(120);
   await click(page, '테스트 · 암송');
   await click(page, '시작하기');
@@ -311,8 +311,8 @@ async function run() {
   console.log('\n테마 1 · 구절 찾기');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   await click(page, '시작하기');
   await page.waitForSelector('#verse-input');
@@ -477,8 +477,8 @@ async function run() {
 
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   ok('가리기 설정이 다음에도 남아 있다',
     (await page.locator('.chip[aria-pressed="true"]', { hasText: '앞부분만' }).count()) === 1
@@ -530,8 +530,8 @@ async function run() {
   await click(page, '➡️ 다음');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await click(page, '테스트 · 구절 찾기');
   await click(page, '군데군데 가리기');
   await click(page, '50%');
@@ -734,8 +734,8 @@ async function run() {
   console.log('\n테마 1 · 학습 채점 · 건너뛰기 · 수료증');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '시작하기');
   await page.waitForTimeout(200);
@@ -767,8 +767,8 @@ async function run() {
   console.log('\n테마 1 · 읽기 · 바로 암기');
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '전체 구절 읽어보기');
   await page.waitForSelector('.readitem');
@@ -779,11 +779,11 @@ async function run() {
 
   const pickedRef = (await page.locator('.readitem .location').nth(2).innerText())
     .replace('📍', '').trim();
-  await page.fill('#read-search', pickedRef);
+  await page.fill('#study-search', pickedRef);
   await page.waitForTimeout(150);
   const narrowed = await page.locator('.readitem:not([hidden])').count();
   ok('검색이 목록을 좁힌다', narrowed >= 1 && narrowed < verseItems, `${narrowed} / ${verseItems}`);
-  await page.fill('#read-search', '');
+  await page.fill('#study-search', '');
   await page.waitForTimeout(150);
   ok('검색어를 지우면 전부 다시 보인다',
     (await page.locator('.readitem:not([hidden])').count()) === verseItems);
@@ -798,8 +798,8 @@ async function run() {
   // 고른 구절만: a single-verse session, with a way back to the list
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
-  await page.selectOption('#verse-file', DECK_ID['sample_verses.csv']);
+  await page.waitForSelector('#study-deck');
+  await page.selectOption('#study-deck', DECK_ID['sample_verses.csv']);
   await page.waitForTimeout(120);
   await click(page, '전체 구절 읽어보기');
   await page.waitForSelector('.readitem');
@@ -980,7 +980,7 @@ async function run() {
   const biggest = await countValue();
   const smallFile = 'sample_verses.csv';
   const smallTotal = (await csvLocations(page, smallFile)).length;
-  await page.selectOption('#verse-file', DECK_ID[smallFile]);
+  await page.selectOption('#study-deck', DECK_ID[smallFile]);
   await page.waitForFunction(
     (n) => document.querySelector('#count-desc')?.textContent.includes(`전체 ${n}구절`), smallTotal);
   const smallShows = Number(biggest) >= smallTotal ? '전체' : biggest;
@@ -1014,12 +1014,12 @@ async function run() {
 
   const firstQuestion = (await page.locator('.readitem .readitem__text').first().innerText())
     .trim().slice(0, 20);
-  await page.fill('#quiz-read-search', firstQuestion);
+  await page.fill('#study-search', firstQuestion);
   await page.waitForTimeout(150);
   const quizNarrowed = await page.locator('.readitem:not([hidden])').count();
   ok('문제 검색이 목록을 좁힌다', quizNarrowed >= 1 && quizNarrowed < quizItems,
     `${quizNarrowed} / ${quizItems}`);
-  await page.fill('#quiz-read-search', '');
+  await page.fill('#study-search', '');
   await page.waitForTimeout(150);
 
   const secondQuestion = (await page.locator('.readitem .readitem__text').nth(1).innerText())
@@ -1043,10 +1043,10 @@ async function run() {
   await assertNoLeakedMarkup(page, '순서 읽기');
   await shot(page, '18-ordering-read');
 
-  await page.fill('#ord-read-search', '이사야');
+  await page.fill('#study-search', '이사야');
   await page.waitForTimeout(150);
   ok('책 검색이 목록을 좁힌다', (await page.locator('.readitem:not([hidden])').count()) < 39);
-  await page.fill('#ord-read-search', '');
+  await page.fill('#study-search', '');
   await page.waitForTimeout(150);
 
   await page.locator('.readitem').nth(35).locator('[data-mode="클릭 배열"]').click();
@@ -1054,6 +1054,93 @@ async function run() {
   ok('고른 책부터 남은 책만 출제된다',
     (await page.locator('.wordgrid button').count()) === 4);
   ok('시작 지점이 부제에 적힌다', (await bodyText(page)).includes('부터'));
+
+  // ---------- one study screen for every deck ----------
+  console.log('\n통합 학습 화면');
+  const studyDeck = () => page.locator('#study-deck').inputValue();
+  const pressedMode = () => page.locator('[data-act="mode"][aria-pressed="true"]').innerText();
+  const openHash = async (hash) => {
+    await page.evaluate((h) => { window.location.hash = h; }, hash);
+    await page.waitForTimeout(250);
+    // every card type's setup screen has a start button once its deck is ready
+    await page.waitForSelector('[data-act="start"]');
+  };
+
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await click(page, '성경구절 암기');
+  await page.waitForSelector('#study-deck');
+  ok('학습 화면 주소에 덱 id가 들어간다', page.url().endsWith('#/study/kpccw-2026-verses'), page.url());
+  const shippedDecks = await page.evaluate(async () =>
+    (await (await fetch('./data/decks.json')).json()).decks.length);
+  ok('덱 고르기 하나에 모든 카드 유형의 덱이 있다',
+    (await page.locator('#study-deck optgroup').count()) === 3
+      && (await page.locator('#study-deck option').count()) === shippedDecks);
+  ok('앱바가 열린 덱의 이름을 보여 준다',
+    (await page.locator('.appbar__title').innerText()).includes('kpccw 2026 성경암송'));
+
+  await page.fill('#study-name', '통합학습자');
+  await page.locator('#study-name').blur();
+  await page.waitForTimeout(120);
+  await click(page, '테스트 · 암송');
+  await page.selectOption('#study-deck', 'sample-verses');
+  await page.waitForFunction(
+    () => document.querySelector('#count-desc')?.textContent.includes('전체 10구절'));
+  ok('같은 유형의 덱으로 바꾸면 고른 모드가 그대로다', (await pressedMode()).includes('암송'));
+  ok('덱을 바꾸면 주소도 바뀐다', page.url().endsWith('#/study/sample-verses'), page.url());
+
+  // another card type, without leaving the screen
+  await page.selectOption('#study-deck', 'pcusa-constitution-quiz');
+  await page.waitForSelector('.chips button');
+  ok('같은 화면에서 문답 덱이 열린다',
+    page.url().endsWith('#/study/pcusa-constitution-quiz')
+      && (await page.locator('[data-act="mode"]').count()) === 3
+      && (await bodyText(page)).includes('🚀 학습 시작'));
+  ok('문답 덱은 객관식으로 시작한다', (await pressedMode()).includes('객관식'));
+  ok('덱을 바꿔도 이름이 그대로다', (await page.locator('#study-name').inputValue()) === '통합학습자');
+  await assertNoLeakedMarkup(page, '통합 화면 · 문답 설정');
+
+  await page.selectOption('#study-deck', 'bible-books-nt');
+  await page.waitForSelector('[data-act="lives-up"]');
+  ok('같은 화면에서 순서 덱이 열린다',
+    (await page.locator('[data-act="mode"]').count()) === 2 && (await studyDeck()) === 'bible-books-nt');
+  await click(page, '🎮 게임 시작');
+  await page.waitForSelector('.wordgrid');
+  ok('고른 덱(신약 27권)으로 게임이 열린다', (await page.locator('.wordgrid button').count()) === 27);
+  await assertNoLeakedMarkup(page, '통합 화면 · 순서 게임');
+
+  // the address reopens the same deck
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('#study-deck');
+  ok('새로고침해도 같은 덱이 열린다', (await studyDeck()) === 'bible-books-nt');
+  await openHash('#/study/discipleship-verses');
+  ok('주소를 바꾸면 그 덱이 열린다',
+    (await studyDeck()) === 'discipleship-verses' && (await bodyText(page)).includes('시작하기'));
+  await openHash('#/study/no-such-deck');
+  ok('없는 덱 주소는 첫 덱으로 열린다', (await studyDeck()) === 'kpccw-2026-verses', page.url());
+
+  // addresses from before the screens were merged
+  for (const [oldRoute, deckId] of [
+    ['verse', 'kpccw-2026-verses'], ['ordering', 'bible-books-ot'], ['quiz', 'pcusa-constitution-quiz'],
+  ]) {
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await openHash(`#/${oldRoute}`);
+    await page.waitForSelector('#study-deck');
+    ok(`예전 주소 #/${oldRoute} 도 학습 화면으로 열린다`,
+      (await studyDeck()) === deckId && page.url().endsWith(`#/study/${deckId}`), page.url());
+  }
+
+  // progress still lands under the deck id, whichever way the deck was opened
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await openHash('#/study/sample-verses');
+  await page.waitForSelector('#study-deck');
+  await click(page, '시작하기');
+  await page.waitForSelector('.location');
+  const unifiedLocation = await currentLocation(page);
+  await click(page, '✅ 학습완료');
+  const unifiedCards = await page.evaluate(() =>
+    Object.keys(JSON.parse(localStorage.getItem('banki.v1.user.통합학습자') || '{}').cards || {}));
+  ok('통합 화면의 진도도 덱 id로 저장된다',
+    unifiedCards.includes(`sample-verses ${unifiedLocation}`), JSON.stringify(unifiedCards));
 
   // ---------- dark mode ----------
   console.log('\n다크 모드 · 키보드');
@@ -1067,7 +1154,7 @@ async function run() {
   await shot(page, '09-home-dark');
 
   await click(page, '성경구절 암기');
-  await page.waitForSelector('#verse-file');
+  await page.waitForSelector('#study-deck');
   await click(page, '시작하기');
   await page.waitForTimeout(200);
   const before = await page.evaluate(() =>
@@ -1101,7 +1188,7 @@ async function run() {
   if (SHOTS) await mobile.screenshot({ path: `${SHOTS}/11-mobile.png`, fullPage: true });
 
   await click(mobile, '성경구절 암기');
-  await mobile.waitForSelector('#verse-file');
+  await mobile.waitForSelector('#study-deck');
   await mobile.waitForSelector('#count-value');
   const setupOverflow = await mobile.evaluate(() =>
     document.documentElement.scrollWidth - document.documentElement.clientWidth);
