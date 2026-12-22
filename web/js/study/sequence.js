@@ -16,7 +16,7 @@ import { orderingCertificate } from '../lib/certificate.js';
 import { shuffleSpread } from '../lib/util.js';
 import {
   shared, currentDeck, bar, deckField, nameField, modeField, jumpButtons,
-  searchField, searchEmpty,
+  searchField, searchEmpty, ticket, stillOpen,
 } from './shell.js';
 import { modesOfType, modesForDeck, modeInfo } from './modes.js';
 
@@ -76,8 +76,11 @@ function withWords(then) {
     toast('덱을 찾지 못했습니다');
     return;
   }
+  const asked = ticket();
   datasets.loadDeck(deck)
     .then((words) => {
+      // The learner picked another deck or left while this was loading.
+      if (!stillOpen(asked)) return;
       if (!words.length) {
         toast('데이터를 불러오지 못했습니다');
         return;
@@ -85,7 +88,9 @@ function withWords(then) {
       then(words, deck.title);
       router.rerender();
     })
-    .catch((err) => toast(err.message));
+    .catch((err) => {
+      if (stillOpen(asked)) toast(err.message);
+    });
 }
 
 function startGame(words, label) {

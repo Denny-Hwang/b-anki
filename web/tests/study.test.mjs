@@ -323,6 +323,60 @@ await test('a deck id nobody has opens the first deck rather than a blank screen
   assert.ok(mount.innerHTML.includes('시작하기'));
 });
 
+// A deck's CSV is fetched when 시작하기 is pressed. If the learner has moved on
+// before it arrives, the answer belongs to a screen that is no longer there.
+const sessionsOf = (name) => storage.exportAll().users.find((u) => u.name === name).sessions;
+
+await test('a start still loading when another card type is opened starts nothing', async () => {
+  router.navigate('study', { deck: 'sample-verses' });
+  await settle();
+  const before = sessionsOf('옛학습자').length;
+  studyView.onAction('mode', { dataset: { value: '받아쓰기' } });
+  studyView.onAction('start', {});                           // the CSV is on its way…
+  studyView.onChange('deck', { value: 'bible-books-nt' });   // …and the learner picks a sequence deck
+  await settle();
+  const sessions = sessionsOf('옛학습자');
+  assert.equal(sessions.length, before, JSON.stringify(sessions.slice(before)));
+  assert.ok(!sessions.some((session) => session.set_name === 'bible-books-nt'));
+  assert.ok(mount.innerHTML.includes('🎮 게임 시작'), 'the sequence setup should still be showing');
+});
+
+await test('a start still loading when another deck of the same type is picked starts nothing', async () => {
+  router.navigate('study', { deck: 'sample-verses' });
+  await settle();
+  const before = sessionsOf('옛학습자').length;
+  studyView.onAction('start', {});
+  studyView.onChange('deck', { value: 'kpccw-2026-verses' });
+  await settle();
+  assert.equal(sessionsOf('옛학습자').length, before);
+  assert.ok(mount.innerHTML.includes('시작하기'), 'the setup of the newly picked deck should be showing');
+  assert.ok(!mount.innerHTML.includes('진행 0 /'));
+});
+
+await test('a sequence game still loading when another deck is picked does not start', async () => {
+  router.navigate('study', { deck: 'bible-books-ot' });
+  await settle();
+  studyView.onAction('start', {});
+  studyView.onChange('deck', { value: 'bible-books-nt' });
+  await settle();
+  assert.equal(count(mount.innerHTML, 'data-act="pick"'), 0);
+  assert.ok(mount.innerHTML.includes('🎮 게임 시작'));
+  studyView.onAction('start', {});
+  await settle();
+  assert.equal(count(mount.innerHTML, 'data-act="pick"'), 27, 'the picked deck should play');
+});
+
+await test('a start still loading when the learner goes home starts nothing', async () => {
+  router.navigate('study', { deck: 'sample-verses' });
+  await settle();
+  const before = sessionsOf('옛학습자').length;
+  studyView.onAction('start', {});
+  router.navigate('home');
+  await settle();
+  assert.equal(sessionsOf('옛학습자').length, before);
+  assert.equal(mount.innerHTML, 'HOME');
+});
+
 await test('home has no address of its own', () => {
   router.navigate('home');
   assert.equal(location.hash, '');

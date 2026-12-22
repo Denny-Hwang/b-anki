@@ -14,7 +14,7 @@ import * as router from '../router.js';
 import * as storage from '../lib/storage.js';
 import * as decks from '../lib/decks.js';
 import {
-  shared, SEARCH_ID, bar, deckField, resolveDeck, chooseMode, studyPath,
+  shared, SEARCH_ID, bar, deckField, resolveDeck, chooseMode, studyPath, newVisit,
 } from '../study/shell.js';
 import verseCards from '../study/verse.js';
 import sequenceCards from '../study/sequence.js';
@@ -38,6 +38,8 @@ function openDeck(deck, { fresh = false } = {}) {
   const next = ADAPTERS[deck.type] || null;
   const sameType = !fresh && next !== null && next === adapter;
 
+  // Anything still loading for the deck that was open no longer applies.
+  newVisit();
   shared.deckId = deck.id;
   shared.readSearch = '';
   adapter = next;
@@ -81,6 +83,11 @@ export default {
     // app.js loads the registry before the first screen, so this is synchronous.
     const deck = resolveDeck(params);
     if (deck) openDeck(deck, { fresh: true });
+  },
+
+  /** Another screen is taking over: a deck still loading must not start here. */
+  leave() {
+    newVisit();
   },
 
   render() {
