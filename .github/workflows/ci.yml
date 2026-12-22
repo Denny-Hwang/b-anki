@@ -42,6 +42,9 @@ jobs:
           python3 scripts/gen_bible_data.py
           git diff --exit-code web/js/lib/bible-data.js
 
+      - name: Manifest, icons and the service worker
+        run: node web/tests/pwa.test.mjs
+
       - name: Compare the JavaScript ports against the fixtures
         run: node web/tests/logic.test.mjs
 
@@ -77,3 +80,8 @@ jobs:
             sleep 1
           done
           node web/tests/e2e.test.mjs
+
+      # Serves its own copy of the site, so it can take the server away
+      # (offline) and bring it back changed (a new deploy).
+      - name: Offline and update in a real browser
+        run: node web/tests/pwa.e2e.test.mjs
