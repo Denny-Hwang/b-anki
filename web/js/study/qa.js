@@ -20,7 +20,7 @@ import { quizCertificate } from '../lib/certificate.js';
 import { makeRng, todayISO } from '../lib/util.js';
 import { statsPanel } from '../views/stats.js';
 import {
-  shared, bar, deckField, nameField, modeField, jumpButtons,
+  shared, ticket, stillOpen, bar, deckField, nameField, modeField, jumpButtons,
   searchField, searchEmpty,
 } from './shell.js';
 
@@ -70,10 +70,11 @@ function reset() {
 function loadBank(deck) {
   state.loading = true;
   state.error = '';
+  const asked = ticket();
   datasets.loadDeck(deck)
     .then((questions) => {
       // A slower load of a deck the learner has already left must not land.
-      if (deck.id !== shared.deckId) return;
+      if (!stillOpen(asked)) return;
       state.bank = questions;
       state.categories = quiz.categories(questions);
       state.picked = [...state.categories];
@@ -84,7 +85,7 @@ function loadBank(deck) {
       router.rerender();
     })
     .catch((err) => {
-      if (deck.id !== shared.deckId) return;
+      if (!stillOpen(asked)) return;
       state.loading = false;
       state.error = err.message;
       router.rerender();

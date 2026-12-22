@@ -27,6 +27,30 @@ export function currentDeck() {
   return decks.getDeck(shared.deckId);
 }
 
+// ---------- answers that arrive late ----------
+// A deck's CSV is fetched when the learner presses start or read. By the time
+// it arrives they may have picked another deck or left the screen, and the
+// answer must not start a session there. An adapter takes a ticket before it
+// fetches and checks it when the answer comes back; the study view punches a
+// new one every time a deck is opened and when the screen is left.
+
+let visit = 0;
+
+/** Called by the study view: whatever is still loading belongs to the past. */
+export function newVisit() {
+  visit += 1;
+}
+
+/** A ticket for the deck as it is open right now. */
+export function ticket() {
+  return visit;
+}
+
+/** Whether the deck open when the ticket was taken is still the one on screen. */
+export function stillOpen(taken) {
+  return taken === visit;
+}
+
 // ---------- choosing a deck and a mode (no DOM) ----------
 
 /**

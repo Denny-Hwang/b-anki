@@ -25,7 +25,7 @@ import { shuffleSpread, todayISO } from '../lib/util.js';
 import { statsPanel, hardCardsPanel } from '../views/stats.js';
 import {
   shared, currentDeck, bar, deckField, nameField, modeField, jumpButtons,
-  searchField, searchEmpty,
+  searchField, searchEmpty, ticket, stillOpen,
 } from './shell.js';
 import { modeInfo } from './modes.js';
 
@@ -1000,7 +1000,9 @@ export default {
   /** A deck of this card type was opened. */
   enter() {
     reset();
+    const asked = ticket();
     loadTotal().then(() => {
+      if (!stillOpen(asked)) return;
       state.loading = false;
       router.rerender();
     });
@@ -1010,8 +1012,9 @@ export default {
   onDeck() {
     // A deck seen before is known already; a new one fills in its count shortly.
     if (!(shared.deckId in state.totals)) {
+      const asked = ticket();
       loadTotal().then(() => {
-        if (state.stage === 'setup') router.rerender();
+        if (stillOpen(asked) && state.stage === 'setup') router.rerender();
       });
     }
   },
@@ -1081,8 +1084,11 @@ export default {
       case 'read': {
         const wantsReading = action === 'read';
         state.verseCol = VERSIONS[state.version];
+        const asked = ticket();
         datasets.loadDeck(currentDeck())
           .then((rows) => {
+            // The learner picked another deck or left while this was loading.
+            if (!stillOpen(asked)) return;
             if (!rows.length || !(state.verseCol in rows[0])) {
               toast(`이 덱에는 '${state.verseCol}' 열이 없습니다`);
               return;
@@ -1100,7 +1106,9 @@ export default {
             }
             router.rerender();
           })
-          .catch((err) => toast(err.message));
+          .catch((err) => {
+            if (stillOpen(asked)) toast(err.message);
+          });
         return;
       }
 

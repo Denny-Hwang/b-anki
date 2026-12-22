@@ -6,6 +6,8 @@
 // The address is `#/<view>` plus whatever the view adds: a view with a
 // `path()` names its own address (the study screen's is `study/<deck id>`), and
 // its `params(parts)` turns the rest of an address back into enter() params.
+// A view with a `leave()` is told when another view (or itself, opened afresh)
+// takes over.
 
 const views = new Map();
 const aliases = new Map();
@@ -61,6 +63,7 @@ export function syncHash() {
 export function navigate(name, params = {}) {
   const view = views.get(name);
   if (!view) return;
+  if (active && active.leave) active.leave();
   active = view;
   active.resetScroll = true;
   if (active.enter) active.enter(params);
