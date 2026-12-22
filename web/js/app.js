@@ -6,11 +6,15 @@ import { saveCertificatePng } from './lib/certificate.js';
 import { loadDecks } from './lib/decks.js';
 
 import homeView from './views/home.js';
-import verseView from './views/verse.js';
-import orderingView from './views/ordering.js';
-import quizView from './views/quiz.js';
+import studyView from './views/study.js';
 
-[homeView, verseView, orderingView, quizView].forEach(router.register);
+[homeView, studyView].forEach(router.register);
+
+// Each card type used to have a screen of its own. Addresses saved from then
+// open the study screen on that card type's default deck.
+router.alias('verse', 'study', { type: 'verse' });
+router.alias('ordering', 'study', { type: 'sequence' });
+router.alias('quiz', 'study', { type: 'qa' });
 
 const app = document.getElementById('app');
 router.setMount(app);
@@ -121,9 +125,11 @@ document.addEventListener('keydown', (event) => {
 ui.applyTheme();
 ui.applyStoredFontSize();
 
+// The app writes its own address with replaceState, which fires no hashchange;
+// this only runs when the learner edits the address or follows a link.
 window.addEventListener('hashchange', () => {
-  const name = router.routeFromHash();
-  if (!router.current() || router.current().name !== name) router.navigate(name);
+  if (router.current() && window.location.hash === router.activeHash()) return;
+  router.navigateFromHash();
 });
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -135,4 +141,4 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
 // a screen reads it. If it fails, home says so instead of showing no themes.
 loadDecks()
   .catch((err) => console.warn(err))
-  .finally(() => router.navigate(router.routeFromHash()));
+  .finally(() => router.navigateFromHash());

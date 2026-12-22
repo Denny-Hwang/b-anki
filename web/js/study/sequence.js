@@ -1,26 +1,26 @@
-// Theme 2 — put the bible books back in order, by clicking or by typing.
+// Sequence cards — put a list back in order, by clicking or by typing.
+//
+// One of the card type adapters of the study screen (views/study.js). The deck,
+// the learner's name and the mode are the screen's shared state (study/shell.js);
+// this file is the ordering game itself.
 
 import {
-  html, raw, esc, appbar, progress, segmented, toast, readInput, celebrate,
-  wireListFilter,
+  html, raw, esc, progress, toast, readInput, celebrate,
 } from '../ui.js';
 import * as router from '../router.js';
 import * as hints from '../lib/hints.js';
 import * as audio from '../lib/audio.js';
 import * as datasets from '../lib/datasets.js';
-import * as decks from '../lib/decks.js';
 import { BIBLE_BOOK_EMOJIS, BIBLE_BOOK_HINTS, getBookEmoji } from '../lib/bible-data.js';
 import { orderingCertificate } from '../lib/certificate.js';
 import { shuffleSpread } from '../lib/util.js';
+import {
+  shared, currentDeck, bar, deckField, nameField, modeField, jumpButtons,
+  searchField, searchEmpty,
+} from './shell.js';
+import { modesOfType, modesForDeck, modeInfo } from './modes.js';
 
 const CLICK = '클릭 배열';
-const TYPING = '받아쓰기';
-
-// Values are the sequence card type's modes in banki/decks.py; a deck may list fewer.
-const MODE_OPTIONS = [
-  { value: CLICK, label: '🖱️ 클릭 배열', desc: '순서대로 눌러 배열합니다', jump: '🖱️ 여기부터 클릭 배열' },
-  { value: TYPING, label: '✍️ 받아쓰기', desc: '순서대로 직접 입력합니다', jump: '✍️ 여기부터 받아쓰기' },
-];
 const MAX_HINT = 2;
 
 const state = {};
@@ -28,16 +28,12 @@ const state = {};
 function reset() {
   Object.assign(state, {
     stage: 'setup',
-    userName: '',
-    deckId: '',
     uploadedWords: null,
     uploadedName: '',
     useUpload: false,
-    mode: CLICK,
     maxWrong: 3,
     readWords: [],
     readLabel: '',
-    readSearch: '',
     words: [],
     shuffled: [],
     cursor: 0,
@@ -53,19 +49,15 @@ function reset() {
 
 // ---------- lifecycle ----------
 
-function currentDeck() {
-  return decks.getDeck(state.deckId);
-}
-
 /** Modes on offer: the picked deck's, or every mode for a learner's own upload. */
 function allowedModes() {
-  if (state.useUpload) return MODE_OPTIONS;
-  return MODE_OPTIONS.filter((m) => decks.allowsMode(currentDeck(), m.value));
+  return state.useUpload ? modesOfType('sequence') : modesForDeck(currentDeck());
 }
 
 function fitModeToDeck() {
-  if (!allowedModes().some((m) => m.value === state.mode)) {
-    state.mode = (allowedModes()[0] || MODE_OPTIONS[0]).value;
+  const allowed = allowedModes();
+  if (allowed.length && !allowed.some((m) => m.value === shared.mode)) {
+    shared.mode = allowed[0].value;
   }
 }
 
@@ -133,33 +125,26 @@ function answerWrong(message) {
 // ---------- setup ----------
 
 function renderSetup() {
-  const datasetOptions = decks.decksOfType('sequence').map((d) => ({ value: d.id, label: d.title }));
-
   return html`
-    ${raw(appbar({ title: '🔢 단어 순서 외우기', sub: '성경 66권의 순서' }))}
+    ${raw(bar({ sub: '순서 외우기' }))}
 
     <div class="stack">
       <div class="card stack">
-        <div class="field">
-          <label class="label" for="ord-name">닉네임 (선택)</label>
-          <input class="input" id="ord-name" data-change="name" value="${state.userName}"
-            placeholder="닉네임을 입력하세요" autocomplete="off">
-        </div>
-      </div>
-
-      <div class="stack-sm stack">
-        <span class="section-label">데이터셋</span>
-        ${raw(segmented('dataset', datasetOptions,
-          state.useUpload ? null : state.deckId))}
+        ${raw(deckField())}
         <label class="btn btn--sm" style="cursor:pointer">
           ${state.useUpload ? `📄 ${state.uploadedName}` : '📄 내 CSV 올리기 (order, name_ko, name_en)'}
           <input type="file" accept=".csv,text/csv" data-change="upload" class="sr-only">
         </label>
+        ${state.useUpload ? raw(`
+          <p class="hint-text keep-all">올린 CSV로 게임을 합니다.
+            <button class="btn btn--sm btn--ghost" data-act="upload-clear">↩️ 덱으로 돌아가기</button>
+          </p>`) : ''}
+        ${raw(nameField())}
       </div>
 
       <div class="stack-sm stack">
         <span class="section-label">게임 방식</span>
-        ${raw(segmented('mode', allowedModes(), state.mode))}
+        ${raw(modeField(allowedModes()))}
       </div>
 
       <div class="card">
@@ -180,7 +165,7 @@ function renderSetup() {
         📖 순서 읽어보기
       </button>
       <p class="hint-text keep-all" style="text-align:center">
-        순서를 먼저 읽어보고, 외우고 싶은 책에서 바로 그 지점부터 게임을 시작할 수 있습니다.
+        순서를 먼저 읽어보고, 외우고 싶은 항목에서 바로 그 지점부터 게임을 시작할 수 있습니다.
       </p>
     </div>
   `;
@@ -203,9 +188,7 @@ function readItem(word, index) {
         </div>
       </div>
       <div class="readitem__acts">
-        ${allowedModes().map((m) => `
-        <button class="btn btn--sm" data-act="read-jump" data-index="${index}"
-          data-mode="${esc(m.value)}">${esc(m.jump)}</button>`).join('')}
+        ${jumpButtons({ index }, allowedModes())}
       </div>
     </article>
   `;
@@ -213,21 +196,19 @@ function readItem(word, index) {
 
 function renderRead() {
   return html`
-    ${raw(appbar({ title: '🔢 단어 순서 외우기', sub: `읽기 · ${state.readLabel}`, font: true }))}
+    ${raw(bar({ sub: `읽기 · ${state.readLabel}`, font: true }))}
 
     <div class="stack">
-      <div class="card field">
-        <label class="label" for="ord-read-search">🔎 책 찾기</label>
-        <input class="input" id="ord-read-search" placeholder="책 이름 · 내용으로 검색"
-          autocomplete="off">
+      <div class="card">
+        ${raw(searchField({ label: '🔎 찾기', placeholder: '이름 · 내용으로 검색' }))}
       </div>
 
-      <p class="meta">전체 ${state.readWords.length}권 · 고른 책부터 마지막 책까지 순서를 맞춥니다</p>
+      <p class="meta">전체 ${state.readWords.length}개 · 고른 항목부터 마지막까지 순서를 맞춥니다</p>
 
       <div class="readlist">
         ${state.readWords.map((word, i) => raw(readItem(word, i)))}
       </div>
-      <div class="empty" id="ord-read-search-empty" hidden>검색 결과가 없습니다</div>
+      ${raw(searchEmpty())}
 
       <button class="btn btn--block" data-act="back-setup">🔙 설정으로 돌아가기</button>
     </div>
@@ -240,10 +221,7 @@ function header() {
   const remaining = state.maxWrong - state.wrong;
   const hearts = '❤️'.repeat(Math.max(0, remaining)) + '🖤'.repeat(state.wrong);
   return html`
-    ${raw(appbar({
-      title: '🔢 단어 순서 외우기',
-      sub: `${state.datasetLabel} · ${state.mode === CLICK ? '🖱️ 클릭 배열' : '✍️ 받아쓰기'}`,
-    }))}
+    ${raw(bar({ sub: `${state.datasetLabel} · ${modeInfo('sequence', shared.mode).label}` }))}
     <div class="hearts" aria-label="남은 기회 ${remaining} / ${state.maxWrong}">${hearts}</div>
     ${raw(progress(state.cursor, state.words.length))}
     <p class="meta">진행 ${state.cursor} / ${state.words.length}</p>
@@ -326,7 +304,7 @@ function renderTypingMode() {
 function renderGameOver() {
   const items = state.words.map((w, i) => `${i + 1}.${getBookEmoji(w)} ${w}`);
   return html`
-    ${raw(appbar({ title: '🔢 단어 순서 외우기' }))}
+    ${raw(bar())}
     <div class="stack">
       <div class="card" style="text-align:center">
         <div style="font-size:38px">😢</div>
@@ -357,12 +335,12 @@ function renderClear() {
     celebrate();
   }
   return html`
-    ${raw(appbar({ title: '🔢 단어 순서 외우기' }))}
+    ${raw(bar())}
     <div class="stack">
       ${raw(orderingCertificate({
-        name: state.userName,
+        name: shared.userName,
         dataset: state.datasetLabel,
-        mode: state.mode,
+        mode: shared.mode,
         elapsedSeconds: (Date.now() - state.startedAt) / 1000,
         wrongCount: state.wrong,
       }))}
@@ -375,16 +353,21 @@ function renderClear() {
   `;
 }
 
-// ---------- view ----------
+// ---------- adapter ----------
 
 export default {
-  name: 'ordering',
+  type: 'sequence',
+  defaultMode: CLICK,
 
-  enter(params = {}) {
+  /** A deck of this card type was opened. */
+  enter() {
     reset();
-    // app.js loads the registry before the first screen, so this is synchronous.
-    const deck = decks.pickDeck('sequence', params.deck);
-    state.deckId = deck ? deck.id : '';
+    fitModeToDeck();
+  },
+
+  /** Another deck of this card type was picked on the setup screen. */
+  onDeck() {
+    state.useUpload = false;
     fitModeToDeck();
   },
 
@@ -393,24 +376,15 @@ export default {
     if (state.stage === 'read') return renderRead();
     if (state.outcome === 'clear') return renderClear();
     if (state.outcome === 'over') return renderGameOver();
-    return state.mode === CLICK ? renderClickMode() : renderTypingMode();
+    return shared.mode === CLICK ? renderClickMode() : renderTypingMode();
   },
 
   afterRender() {
     const input = document.getElementById('ord-input');
     if (input) input.focus();
-    const search = document.getElementById('ord-read-search');
-    if (search) {
-      search.value = state.readSearch;
-      wireListFilter('ord-read-search', '.readitem', (query) => { state.readSearch = query; });
-    }
   },
 
   onChange(action, el) {
-    if (action === 'name') {
-      state.userName = el.value.trim();
-      return;
-    }
     if (action !== 'upload') return;
     const file = el.files && el.files[0];
     if (!file) return;
@@ -432,14 +406,9 @@ export default {
 
   onAction(action, el) {
     switch (action) {
-      case 'dataset':
-        state.deckId = el.dataset.value;
+      case 'upload-clear':
         state.useUpload = false;
         fitModeToDeck();
-        break;
-
-      case 'mode':
-        state.mode = el.dataset.value;
         break;
 
       case 'lives-up':
@@ -460,7 +429,7 @@ export default {
         withWords((words, label) => {
           state.readWords = words;
           state.readLabel = label;
-          state.readSearch = '';
+          shared.readSearch = '';
           state.stage = 'read';
         });
         return;
@@ -468,7 +437,7 @@ export default {
       // Jump straight from the book being read into ordering from there on.
       case 'read-jump': {
         const at = Number(el.dataset.index);
-        state.mode = el.dataset.mode;
+        shared.mode = el.dataset.mode;
         const label = at === 0
           ? state.readLabel
           : `${state.readLabel} · ${state.readWords[at]}부터`;

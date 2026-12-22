@@ -1,5 +1,5 @@
 // Home: card-type picker (from the deck registry), personal stats lookup, and
-// backup import/export.
+// backup import/export. A card opens the study screen on that type's default deck.
 
 import { html, raw, esc, appbar, toast, readInput } from '../ui.js';
 import * as router from '../router.js';
@@ -16,7 +16,7 @@ function themes() {
   return decks.activeCardTypes().map((type) => {
     const count = decks.decksOfType(type.name).length;
     return {
-      route: type.view,
+      type: type.name,
       ...type.home,
       tags: count > 1 ? `${type.home.tags} · 덱 ${count}개` : type.home.tags,
     };
@@ -30,7 +30,7 @@ const state = {
 
 function themeCard(theme) {
   return html`
-    <button class="theme-card" data-act="go" data-route="${theme.route}">
+    <button class="theme-card" data-act="go" data-type="${theme.type}">
       <span class="theme-card__icon" aria-hidden="true">${theme.icon}</span>
       <span class="theme-card__body">
         <span class="theme-card__eyebrow">${theme.eyebrow}</span>
@@ -109,8 +109,9 @@ export default {
 
   onAction(action, el) {
     switch (action) {
+      // Every card type opens the same study screen, on its default deck.
       case 'go':
-        router.navigate(el.dataset.route);
+        router.navigate('study', { type: el.dataset.type });
         break;
 
       case 'stats-toggle':

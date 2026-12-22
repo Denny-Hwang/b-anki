@@ -1,8 +1,12 @@
-// Theme 3 — PCUSA 헌법·규례 학습문제: 플래시카드 · 객관식 · 주관식.
+// Question-and-answer cards: 플래시카드 · 객관식 · 주관식.
+//
+// One of the card type adapters of the study screen (views/study.js). The deck,
+// the learner's name and the mode are the screen's shared state (study/shell.js);
+// this file is the question round itself.
 
 import {
-  html, raw, esc, appbar, progress, segmented, toggle, toast,
-  scoreClass, readInput, celebrate, wireListFilter,
+  html, raw, esc, progress, toggle, toast,
+  scoreClass, readInput, celebrate,
 } from '../ui.js';
 import * as router from '../router.js';
 import * as storage from '../lib/storage.js';
@@ -14,20 +18,16 @@ import * as datasets from '../lib/datasets.js';
 import * as decks from '../lib/decks.js';
 import { quizCertificate } from '../lib/certificate.js';
 import { makeRng, todayISO } from '../lib/util.js';
-import { statsPanel } from './stats.js';
+import { statsPanel } from '../views/stats.js';
+import {
+  shared, bar, deckField, nameField, modeField, jumpButtons,
+  searchField, searchEmpty,
+} from './shell.js';
 
 const FLASHCARD = '플래시카드';
 const CHOICE = '객관식';
-const SHORT = '주관식';
 
 const MARKERS = '①②③④⑤';
-
-// Values are the qa card type's modes in banki/decks.py; a deck may list fewer.
-const MODE_OPTIONS = [
-  { value: FLASHCARD, label: '📖 플래시카드', desc: '답을 가리고 스스로 평가합니다' },
-  { value: CHOICE, label: '🔤 객관식', desc: '4개 보기 중에서 고릅니다' },
-  { value: SHORT, label: '✍️ 주관식', desc: '답을 직접 입력해 채점받습니다' },
-];
 
 const VERDICTS = {
   correct: ['✅ 정답', 'correct'],
@@ -42,19 +42,14 @@ function reset() {
     stage: 'setup',
     loading: true,
     error: '',
-    decks: [],
-    deckId: '',
     bank: [],
     categories: [],
     picked: [],
-    mode: CHOICE,
     limit: 0,
-    readSearch: '',
     focusOnly: false,
     hasRound: false,
     shuffle: true,
     useSrs: true,
-    userName: storage.getPrefs().lastUser || '',
     queue: [],
     index: 0,
     results: {},
@@ -71,22 +66,14 @@ function reset() {
   });
 }
 
-function currentDeck() {
-  return decks.getDeck(state.deckId);
-}
-
-/** Pick a deck: keep the mode only if the deck offers it, then load its questions. */
-function selectDeck(deckId) {
-  state.deckId = deckId;
-  state.mode = decks.fitMode(currentDeck(), state.mode);
-  loadBank(currentDeck());
-}
-
+/** Load a deck's questions; every category starts picked. */
 function loadBank(deck) {
   state.loading = true;
   state.error = '';
   datasets.loadDeck(deck)
     .then((questions) => {
+      // A slower load of a deck the learner has already left must not land.
+      if (deck.id !== shared.deckId) return;
       state.bank = questions;
       state.categories = quiz.categories(questions);
       state.picked = [...state.categories];
@@ -97,6 +84,7 @@ function loadBank(deck) {
       router.rerender();
     })
     .catch((err) => {
+      if (deck.id !== shared.deckId) return;
       state.loading = false;
       state.error = err.message;
       router.rerender();
@@ -127,10 +115,10 @@ function startRound({ startId = null } = {}) {
     pool = state.focusOnly ? inScope.slice(at, at + 1) : inScope.slice(at);
   } else {
     pool = quiz.selectQuestions(state.bank, state.picked, null, state.shuffle);
-    if (state.mode === CHOICE) pool = pool.filter((q) => quiz.hasChoiceForm(q, state.bank));
+    if (shared.mode === CHOICE) pool = pool.filter((q) => quiz.hasChoiceForm(q, state.bank));
 
-    if (state.useSrs && state.userName) {
-      const saved = storage.loadCardStates(state.userName, state.deckId, pool.map((q) => q.id));
+    if (state.useSrs && shared.userName) {
+      const saved = storage.loadCardStates(shared.userName, shared.deckId, pool.map((q) => q.id));
       const byIndex = {};
       pool.forEach((q, i) => { byIndex[i] = saved[q.id] || srs.newCardState(); });
       pool = srs.sortForSession(byIndex, pool.map((_, i) => i)).map((i) => pool[i]);
@@ -152,9 +140,9 @@ function startRound({ startId = null } = {}) {
   state.celebrated = false;
   state.hasRound = true;
 
-  if (state.userName) {
-    storage.getOrCreateUser(state.userName);
-    state.sessionId = storage.startSession(state.userName, state.deckId, `헌법문제-${state.mode}`);
+  if (shared.userName) {
+    storage.getOrCreateUser(shared.userName);
+    state.sessionId = storage.startSession(shared.userName, shared.deckId, `헌법문제-${shared.mode}`);
   } else {
     state.sessionId = null;
   }
@@ -177,12 +165,12 @@ function advance(question, { verdict, score, rating, record = true, logSrs = tru
       answer: question.answer,
       category: question.category,
     };
-    if (state.userName && logSrs) {
-      const previous = storage.getCardState(state.userName, state.deckId, question.id)
+    if (shared.userName && logSrs) {
+      const previous = storage.getCardState(shared.userName, shared.deckId, question.id)
         || srs.newCardState();
-      storage.saveCardState(state.userName, state.deckId, question.id,
+      storage.saveCardState(shared.userName, shared.deckId, question.id,
         srs.review(previous, rating, todayISO()));
-      storage.logReview(state.userName, state.deckId, question.id, rating, score);
+      storage.logReview(shared.userName, shared.deckId, question.id, rating, score);
     }
   }
   state.index++;
@@ -206,14 +194,20 @@ function optionsFor(question, index) {
 function renderSetup() {
   if (state.loading) {
     return html`
-      ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례' }))}
+      ${raw(bar())}
       <div class="empty">불러오는 중…</div>
     `;
   }
   if (state.error) {
+    // The deck picker stays, so a deck that cannot be read is not a dead end.
     return html`
-      ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례' }))}
-      <div class="card"><p class="keep-all">${state.error}</p></div>
+      ${raw(bar())}
+      <div class="stack">
+        <div class="card stack">
+          ${raw(deckField())}
+          <p class="keep-all">${state.error}</p>
+        </div>
+      </div>
     `;
   }
 
@@ -222,27 +216,17 @@ function renderSetup() {
     counts[c] = state.bank.filter((q) => q.category === c).length;
   });
   const available = countAvailable();
-  const due = state.userName && storage.hasUser(state.userName)
-    ? storage.getDueCount(state.userName, state.deckId, todayISO())
+  const due = shared.userName && storage.hasUser(shared.userName)
+    ? storage.getDueCount(shared.userName, shared.deckId, todayISO())
     : 0;
 
   return html`
-    ${raw(appbar({
-      title: '⚖️ PCUSA 헌법·규례',
-      sub: '미국장로교 헌법·규례서 학습문제',
-    }))}
+    ${raw(bar({ sub: '문답 · 플래시카드 · 객관식 · 주관식' }))}
 
     <div class="stack">
-      ${state.decks.length > 1 ? raw(html`
-        <div class="card field">
-          <label class="label" for="quiz-file">문제집</label>
-          <select class="select" id="quiz-file" data-change="file">
-            ${state.decks.map((d) => raw(
-              `<option value="${esc(d.id)}"${d.id === state.deckId ? ' selected' : ''}>${esc(d.title)}</option>`,
-            ))}
-          </select>
-        </div>
-      `) : ''}
+      <div class="card">
+        ${raw(deckField())}
+      </div>
 
       <div class="stack-sm stack">
         <span class="section-label">출제 분야</span>
@@ -257,16 +241,11 @@ function renderSetup() {
 
       <div class="stack-sm stack">
         <span class="section-label">학습 방식</span>
-        ${raw(segmented('mode', MODE_OPTIONS
-          .filter((m) => decks.allowsMode(currentDeck(), m.value)), state.mode))}
+        ${raw(modeField())}
       </div>
 
       <div class="card stack">
-        <div class="field">
-          <label class="label" for="quiz-name">이름 (선택 · 진도와 통계 저장용)</label>
-          <input class="input" id="quiz-name" data-change="name" value="${state.userName}"
-            placeholder="이름을 입력하세요" autocomplete="off">
-        </div>
+        ${raw(nameField())}
         ${due > 0 ? raw(`<div class="flash flash--info">📅 오늘 복습할 문제 ${due}개</div>`) : ''}
         <div class="row-between">
           <span class="label" style="margin:0">출제 문항 수<br>
@@ -326,9 +305,7 @@ function readItem(question, index) {
       ${accept}
       ${explanation}
       <div class="readitem__acts">
-        ${MODE_OPTIONS.filter((m) => decks.allowsMode(currentDeck(), m.value)).map((m) => `
-        <button class="btn btn--sm" data-act="read-jump" data-id="${esc(question.id)}"
-          data-mode="${esc(m.value)}">${esc(m.label)}</button>`).join('')}
+        ${jumpButtons({ id: question.id })}
       </div>
     </article>
   `;
@@ -341,15 +318,11 @@ function renderRead() {
     : '고른 문제부터 마지막 문제까지 이어서 풉니다';
 
   return html`
-    ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례', sub: '읽기', font: true }))}
+    ${raw(bar({ sub: '읽기', font: true }))}
 
     <div class="stack">
       <div class="card stack stack-sm">
-        <div class="field">
-          <label class="label" for="quiz-read-search">🔎 문제 찾기</label>
-          <input class="input" id="quiz-read-search" placeholder="문제 · 정답 · 해설로 검색"
-            autocomplete="off">
-        </div>
+        ${raw(searchField({ label: '🔎 문제 찾기', placeholder: '문제 · 정답 · 해설로 검색' }))}
         ${raw(toggle('toggle-focus-only', '고른 문제만 풀기', state.focusOnly, scopeLabel))}
       </div>
 
@@ -362,7 +335,7 @@ function renderRead() {
       <div class="readlist">
         ${questions.map((q, i) => raw(readItem(q, i)))}
       </div>
-      <div class="empty" id="quiz-read-search-empty" hidden>검색 결과가 없습니다</div>
+      ${raw(searchEmpty())}
 
       <button class="btn btn--block" data-act="back-setup">🔙 설정으로 돌아가기</button>
     </div>
@@ -490,7 +463,7 @@ function renderShort(question) {
 function renderRun() {
   if (!state.queue.length) {
     return html`
-      ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례' }))}
+      ${raw(bar())}
       <div class="card stack">
         <p>선택한 조건에 해당하는 문제가 없습니다.</p>
         <button class="btn btn--primary" data-act="back-setup">🔙 설정으로 돌아가기</button>
@@ -506,12 +479,12 @@ function renderRun() {
     : null;
 
   let body;
-  if (state.mode === FLASHCARD) body = renderFlashcard(question);
-  else if (state.mode === CHOICE) body = renderChoice(question, state.index);
+  if (shared.mode === FLASHCARD) body = renderFlashcard(question);
+  else if (shared.mode === CHOICE) body = renderChoice(question, state.index);
   else body = renderShort(question);
 
   return html`
-    ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례', sub: state.mode, font: true }))}
+    ${raw(bar({ sub: shared.mode, font: true }))}
     <div class="stack">
       ${raw(progress(state.index, state.queue.length))}
       <p class="meta">
@@ -532,7 +505,7 @@ function renderResult() {
   const summary = quiz.summarize(state.results);
 
   if (state.sessionId !== null && !state.sessionEnded) {
-    storage.endSession(state.userName, state.sessionId, summary.total, summary.avg_score);
+    storage.endSession(shared.userName, state.sessionId, summary.total, summary.avg_score);
     state.sessionEnded = true;
   }
   if (!state.celebrated) {
@@ -545,12 +518,12 @@ function renderResult() {
     .filter(([, r]) => r.verdict === 'miss' || r.verdict === 'partial');
 
   return html`
-    ${raw(appbar({ title: '⚖️ PCUSA 헌법·규례' }))}
+    ${raw(bar())}
     <div class="stack">
       ${raw(quizCertificate({
-        name: state.userName,
-        setLabel: decks.deckTitle(state.deckId),
-        mode: state.mode,
+        name: shared.userName,
+        setLabel: decks.deckTitle(shared.deckId),
+        mode: shared.mode,
         summary,
         elapsedSeconds: (Date.now() - state.startedAt) / 1000,
       }))}
@@ -572,10 +545,10 @@ function renderResult() {
         </details>
       `) : ''}
 
-      ${state.userName ? raw(html`
+      ${shared.userName ? raw(html`
         <details class="accordion">
           <summary>📊 내 학습 통계</summary>
-          <div class="accordion__body">${raw(statsPanel(state.userName))}</div>
+          <div class="accordion__body">${raw(statsPanel(shared.userName))}</div>
         </details>
       `) : ''}
 
@@ -591,30 +564,22 @@ function renderResult() {
   `;
 }
 
-// ---------- view ----------
+// ---------- adapter ----------
 
 export default {
-  name: 'quiz',
+  type: 'qa',
+  defaultMode: CHOICE,
 
-  enter(params = {}) {
+  /** A deck of this card type was opened. */
+  enter(deck) {
     reset();
-    decks.loadDecks()
-      .then(() => {
-        state.decks = decks.decksOfType('qa');
-        const deck = decks.pickDeck('qa', params.deck);
-        if (!deck) {
-          state.loading = false;
-          state.error = '문제집 덱을 찾지 못했습니다.';
-          router.rerender();
-          return;
-        }
-        selectDeck(deck.id);
-      })
-      .catch((err) => {
-        state.loading = false;
-        state.error = err.message;
-        router.rerender();
-      });
+    loadBank(deck);
+  },
+
+  /** Another deck of this card type was picked on the setup screen. */
+  onDeck(deck) {
+    state.limit = 0;
+    loadBank(deck);
   },
 
   render() {
@@ -628,23 +593,6 @@ export default {
     if (input) {
       input.value = state.typed;
       input.focus();
-    }
-    const search = document.getElementById('quiz-read-search');
-    if (search) {
-      search.value = state.readSearch;
-      wireListFilter('quiz-read-search', '.readitem', (query) => { state.readSearch = query; });
-    }
-  },
-
-  onChange(action, el) {
-    if (action === 'file') {
-      selectDeck(el.value);
-      return;
-    }
-    if (action === 'name') {
-      state.userName = el.value.trim();
-      if (state.userName) storage.setPref('lastUser', state.userName);
-      router.rerender();
     }
   },
 
@@ -662,10 +610,6 @@ export default {
         state.limit = Math.min(state.limit, countAvailable());
         break;
       }
-
-      case 'mode':
-        state.mode = el.dataset.value;
-        break;
 
       case 'toggle-srs':
         state.useSrs = !state.useSrs;
@@ -704,7 +648,7 @@ export default {
           toast('이 문제는 객관식으로 낼 수 없습니다');
           return;
         }
-        state.mode = mode;
+        shared.mode = mode;
         startRound({ startId: target.id });
         break;
       }

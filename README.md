@@ -58,6 +58,9 @@
 - **간격 반복(SRS)**: 테마 1과 동일한 SM-2 스케줄링을 문제 단위로 적용
 
 ### 공통
+- **🗂️ 학습 화면 하나**: 세 테마가 같은 학습 화면을 씁니다. 화면 위의 `학습할 덱`에서 구절 · 순서 · 문답
+  어느 덱으로든 바로 바꿀 수 있고, 이름과 (같은 유형의 덱이라면) 고른 모드가 그대로 따라옵니다.
+  주소가 `#/study/<덱 id>`라서 덱마다 즐겨찾기를 해 둘 수 있습니다
 - **📖 읽기 → 암기 이어가기**: 세 테마 모두 먼저 읽어볼 수 있고, 고른 지점부터
   끝까지 이어서 하거나 `고른 것만` 켜서 그 하나만 익힐 수 있습니다
 - **📊 통계 대시보드**: 학습 스트릭, 평균 정확도, 일자별 복습량, 어려운 카드 Top
@@ -81,7 +84,7 @@
 ## 개발
 
 정적 사이트라 빌드 도구도 번들러도 필요 없습니다. Python은 데이터 복사와
-`manifest.json` 생성에만 쓰입니다.
+`decks.json` 생성에만 쓰입니다.
 
 ```bash
 # 빌드해서 로컬에서 띄우기 → http://localhost:8123
@@ -103,7 +106,10 @@ node web/tests/logic.test.mjs
 # 3) 덱 목록 · 옛 진도 옮기기
 node web/tests/decks.test.mjs
 
-# 4) 실제 브라우저에서 세 테마 전체 흐름
+# 4) 통합 학습 화면 (브라우저 없이 카드 유형별로 화면을 그려 봅니다)
+node web/tests/study.test.mjs
+
+# 5) 실제 브라우저에서 세 테마 전체 흐름
 npm install --no-save playwright && npx playwright install chromium
 python3 scripts/build_site.py
 python3 -m http.server -d _site 8123 &
@@ -126,7 +132,7 @@ b-anki/
 │   ├── styles/app.css         # 디자인 토큰 · 컴포넌트 · 다크 모드
 │   ├── js/
 │   │   ├── app.js             # 진입점: 전역 액션 + 키보드 단축키
-│   │   ├── router.js          # 뷰 등록과 리렌더 루프
+│   │   ├── router.js          # 뷰 등록 · 주소(#/study/<덱 id>) · 리렌더 루프
 │   │   ├── ui.js              # 이스케이핑 템플릿, 앱바, 토스트, 컨페티
 │   │   ├── lib/
 │   │   │   ├── csv.js         # RFC 4180 파서
@@ -144,9 +150,15 @@ b-anki/
 │   │   │   ├── datasets.js    # 덱의 CSV 로딩
 │   │   │   ├── audio.js       # TTS · 효과음
 │   │   │   └── certificate.js # 수료증 + PNG 저장
-│   │   └── views/             # home · verse · ordering · quiz · stats
+│   │   ├── views/             # home · study(모든 덱의 학습 화면) · stats
+│   │   └── study/             # 학습 화면의 부품
+│   │       ├── shell.js       #   모든 카드 유형이 같이 쓰는 것: 덱 · 이름 · 모드 · 검색
+│   │       ├── modes.js       #   학습 모드의 이름표 (모드 목록 자체는 decks.json)
+│   │       └── verse.js · sequence.js · qa.js   # 카드 유형별 어댑터
 │   └── tests/
 │       ├── logic.test.mjs     # 포팅이 파이썬과 일치하는지
+│       ├── decks.test.mjs     # 덱 목록 · 옛 진도 옮기기
+│       ├── study.test.mjs     # 통합 학습 화면 (브라우저 없이)
 │       └── e2e.test.mjs       # 실제 브라우저 흐름
 ├── app.py, banki/             # 기존 Streamlit 앱 (아래 참고)
 │   ├── decks.py               #   덱 목록과 카드 유형 표 (빌드가 decks.json으로 내보냄)
@@ -176,15 +188,29 @@ CI에서 두 검사가 모두 돌아갑니다.
 ## 덱 구조 (덱 · 카드 유형 · 학습 모드)
 
 외울 거리는 모두 **덱**입니다. 덱은 카드 묶음이고, 덱마다 **카드 유형**이 하나 있습니다.
-카드 유형이 그 덱의 열, 카드를 구분하는 열(카드 id), 쓸 수 있는 **학습 모드**,
-그리고 그 덱을 여는 화면을 정합니다. 카드 유형 표는 `banki/decks.py`의 `CARD_TYPES`
-한 곳에만 있고, 빌드가 덱 목록과 함께 `data/decks.json`으로 내보내 브라우저가 읽습니다.
+카드 유형이 그 덱의 열, 카드를 구분하는 열(카드 id), 쓸 수 있는 **학습 모드**를 정합니다.
+카드 유형 표는 `banki/decks.py`의 `CARD_TYPES` 한 곳에만 있고, 빌드가 덱 목록과 함께
+`data/decks.json`으로 내보내 브라우저가 읽습니다.
 
-| 카드 유형 | 화면 | 꼭 있어야 하는 열 | 카드 id | 학습 모드 |
+| 카드 유형 | 어댑터 | 꼭 있어야 하는 열 | 카드 id | 학습 모드 |
 |---|---|---|---|---|
-| `verse` | 테마 1 | `location` + `verse_`로 시작하는 열 하나 이상 | `location` | 학습 · 암송 · 받아쓰기 · 구절찾기 |
-| `sequence` | 테마 2 | `order`, `name_ko` | `name_ko` | 클릭 배열 · 받아쓰기 |
-| `qa` | 테마 3 | `id`, `category`, `question`, `answer` | `id` | 플래시카드 · 객관식 · 주관식 |
+| `verse` | `study/verse.js` | `location` + `verse_`로 시작하는 열 하나 이상 | `location` | 학습 · 암송 · 받아쓰기 · 구절찾기 |
+| `sequence` | `study/sequence.js` | `order`, `name_ko` | `name_ko` | 클릭 배열 · 받아쓰기 |
+| `qa` | `study/qa.js` | `id`, `category`, `question`, `answer` | `id` | 플래시카드 · 객관식 · 주관식 |
+
+### 학습 화면 하나
+
+모든 덱은 같은 학습 화면(`web/js/views/study.js`, 주소 `#/study/<덱 id>`)에서 열립니다.
+어느 덱이 열려 있는지, 누가 공부하는지, 어떤 모드를 골랐는지와 그것을 고르는 컨트롤(덱 고르기 ·
+이름 · 모드 · 읽기 목록 검색)은 화면이 한 번만 가지고 있고(`study/shell.js`), 카드를 실제로
+보여 주고 채점하는 부분만 카드 유형별 **어댑터**가 맡습니다. 덱의 카드 유형이 어댑터를 고르고,
+덱의 `modes`가 모드 고르기를 채웁니다.
+
+- 이미 있는 카드 유형의 덱을 더하는 데는 코드가 필요 없습니다(아래 [덱 추가하기](#덱-추가하기)).
+- 새 카드 유형은 `CARD_TYPES`에 한 줄, `study/modes.js`에 모드 이름표, 어댑터 파일 하나를 더하고
+  `views/study.js`의 `ADAPTERS`에 등록하면 됩니다. 어댑터는 `enter(deck)` · `onDeck(deck)` ·
+  `render()` · `onAction()`만 있으면 됩니다.
+- 화면이 셋이던 때의 주소(`#/verse` · `#/ordering` · `#/quiz`)는 그 카드 유형의 기본 덱으로 열립니다.
 
 ### 덱 추가하기
 
